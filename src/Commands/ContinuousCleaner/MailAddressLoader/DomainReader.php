@@ -19,8 +19,11 @@ class DomainReader extends ListReader
      */
     public function canRead(string $_filename): bool
     {
-        if (str_ends_with($_filename,".domains")) return true;
-        else return false;
+        if (str_ends_with($_filename, ".domains")) {
+            return true;
+        } else {
+            return false;
+        }
     }
 
     /**
@@ -29,10 +32,12 @@ class DomainReader extends ListReader
     public function readAddressesFrom(string $_filename): array
     {
         $allDomains = array_keys(parent::readAddressesFrom($_filename));
-        foreach ($allDomains as $domain)
-        {
-            if (str_starts_with($domain,"@")) $this->domains[] = $domain;
-            else if (str_starts_with($domain,"*")) $this->wildcardDomains[] = str_replace("*","",$domain);
+        foreach ($allDomains as $domain) {
+            if (str_starts_with($domain, "@")) {
+                $this->domains[] = $domain;
+            } elseif (str_starts_with($domain, "*")) {
+                $this->wildcardDomains[] = str_replace("*", "", $domain);
+            }
         }
         return array();
     }
@@ -44,17 +49,17 @@ class DomainReader extends ListReader
      */
     public function doesMailAddressMatch(string $_mailAddress): bool
     {
-        if (str_contains($_mailAddress,"@"))
-        {
-            $addressParts = explode("@",$_mailAddress);
+        if (str_contains($_mailAddress, "@")) {
+            $addressParts = explode("@", $_mailAddress);
             //first try the non-wildcard domains:
             $domain = "@".$addressParts[1];
-            if (in_array($domain,$this->domains)) return true;
-            else
-            {
-                foreach ($this->wildcardDomains as $wildcardDomain)
-                {
-                    if (str_ends_with($_mailAddress,$wildcardDomain)) return true;
+            if (in_array($domain, $this->domains)) {
+                return true;
+            } else {
+                foreach ($this->wildcardDomains as $wildcardDomain) {
+                    if (str_ends_with($_mailAddress, $wildcardDomain)) {
+                        return true;
+                    }
                 }
             }
         }
@@ -70,16 +75,26 @@ class DomainReader extends ListReader
      */
     public function addDomain(string $_domain): bool
     {
-        if (!str_starts_with($_domain,"@") && !str_starts_with($_domain,"*")) $domain = "@".$_domain;
-        else $domain = $_domain;
-        if (str_starts_with($domain,"@")) $this->domains[] = $domain;
-        if (str_starts_with($domain,"*")) $this->wildcardDomains[] = str_replace("*","",$domain);
+        if (!str_starts_with($_domain, "@") && !str_starts_with($_domain, "*")) {
+            $domain = "@".$_domain;
+        } else {
+            $domain = $_domain;
+        }
+        if (str_starts_with($domain, "@")) {
+            $this->domains[] = $domain;
+        }
+        if (str_starts_with($domain, "*")) {
+            $this->wildcardDomains[] = str_replace("*", "", $domain);
+        }
 
         $listContents = file_get_contents($this->filename);
-        $listContents.="\n$domain";
+        $listContents .= "\n$domain";
         $listLength = strlen($listContents);
-        if (file_put_contents($this->filename,$listContents) == $listLength) return true;
-        else return false;
+        if (file_put_contents($this->filename, $listContents) == $listLength) {
+            return true;
+        } else {
+            return false;
+        }
 
     }
 

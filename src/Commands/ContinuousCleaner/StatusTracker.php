@@ -34,9 +34,8 @@ class StatusTracker
     public function setAccounts(array $_accounts)
     {
         $this->status->numAccounts = count($_accounts);
-        foreach ($_accounts as $account)
-        {
-            $this->status->accounts[]=$account->getInfoForStatus();
+        foreach ($_accounts as $account) {
+            $this->status->accounts[] = $account->getInfoForStatus();
         }
         $this->saveStatus();
     }
@@ -47,20 +46,21 @@ class StatusTracker
      * @param string $_status A status-string what the process is currently doing.
      * @return void
      */
-    public function updateStatus($_status="idle")
+    public function updateStatus($_status = "idle")
     {
         $currentTime = microtime(true);
         $timeSinceLastUpdate = $currentTime - $this->lastUpdateTime;
-        if ($timeSinceLastUpdate > 1)
-        {
+        if ($timeSinceLastUpdate > 1) {
             $this->status->timestamp = time();
             $this->status->memUsage = memory_get_usage(true);
             $this->status->memUsageHuman = $this->bytes2HumanString($this->status->memUsage);
-            $this->status->memUsageHistory[]=$this->status->memUsage;
-            if (count($this->status->memUsageHistory)>100) array_shift($this->status->memUsageHistory);
-            $this->status->status=$_status;
-            $this->status->runtimeSecs=time()-$this->startTime;
-            $this->status->runtimeHuman=$this->secs2HumanString($this->status->runtimeSecs);
+            $this->status->memUsageHistory[] = $this->status->memUsage;
+            if (count($this->status->memUsageHistory) > 100) {
+                array_shift($this->status->memUsageHistory);
+            }
+            $this->status->status = $_status;
+            $this->status->runtimeSecs = time() - $this->startTime;
+            $this->status->runtimeHuman = $this->secs2HumanString($this->status->runtimeSecs);
 
             $this->saveStatus();
             $this->lastUpdateTime = $currentTime;
@@ -74,7 +74,7 @@ class StatusTracker
      */
     private function saveStatus()
     {
-        file_put_contents($this->savePath,json_encode($this->status));
+        file_put_contents($this->savePath, json_encode($this->status));
     }
 
     /**
@@ -84,10 +84,9 @@ class StatusTracker
      * @param bool $_short Short output
      * @return string A human-readable string
      */
-    private function secs2HumanString(int $secs, bool $_short = false):string
+    private function secs2HumanString(int $secs, bool $_short = false): string
     {
-        if ($_short)
-        {
+        if ($_short) {
             $units = array(
                 "w" => 7 * 24 * 3600,
                 "d" => 24 * 3600,
@@ -95,9 +94,7 @@ class StatusTracker
                 "m" => 60,
                 "s" => 1,
             );
-        }
-        else
-        {
+        } else {
             $units = array(
                 "week" => 7 * 24 * 3600,
                 "day" => 24 * 3600,
@@ -108,20 +105,20 @@ class StatusTracker
         }
 
         // specifically handle zero
-        if ($secs==0) return "0 seconds";
+        if ($secs == 0) {
+            return "0 seconds";
+        }
 
         $s = "";
 
-        foreach ($units as $name => $divisor)
-        {
+        foreach ($units as $name => $divisor) {
             $quot = intval($secs / $divisor);
-            if ($quot)
-            {
-                if ($_short) $s .= $quot . $name;
-                else
-                {
+            if ($quot) {
+                if ($_short) {
+                    $s .= $quot . $name;
+                } else {
                     $s .= "$quot $name";
-                    $s .= (abs($quot)>1 ? "s" : "");
+                    $s .= (abs($quot) > 1 ? "s" : "");
                 }
                 $s .= ", ";
                 $secs -= $quot * $divisor;
@@ -142,7 +139,9 @@ class StatusTracker
 
         $size   = array('B', 'kB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB');
         $factor = intdiv(strlen((string) $bytes) - 1, 3);
-        if ($factor == 0) $dec = 0;
+        if ($factor == 0) {
+            $dec = 0;
+        }
 
         return sprintf("%.{$dec}f %s", $bytes / (1024 ** $factor), $size[$factor]);
 

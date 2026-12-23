@@ -28,63 +28,71 @@ class MailInfo
         //var_dump($_headers);
 
         $parsedFroms = mailparse_rfc822_parse_addresses($_headers->From);
-        if (isset($_headers->FROM)) $parsedFroms = array_merge($parsedFroms, mailparse_rfc822_parse_addresses($_headers->FROM));
-        if (isset($_headers->from)) $parsedFroms = array_merge($parsedFroms, mailparse_rfc822_parse_addresses($_headers->from));
-        if (count($parsedFroms)==0 || !is_array($parsedFroms))
-        {
+        if (isset($_headers->FROM)) {
+            $parsedFroms = array_merge($parsedFroms, mailparse_rfc822_parse_addresses($_headers->FROM));
+        }
+        if (isset($_headers->from)) {
+            $parsedFroms = array_merge($parsedFroms, mailparse_rfc822_parse_addresses($_headers->from));
+        }
+        if (count($parsedFroms) == 0 || !is_array($parsedFroms)) {
             //var_dump($_headers);
             throw new MailParseException("From '$_headers->From' is not parseable!");
         }
-        foreach ($parsedFroms as $parsedFrom)
-        {
+        foreach ($parsedFroms as $parsedFrom) {
             $displayParts = imap_mime_header_decode($parsedFrom["display"]);
             $displayName = "";
-            foreach ($displayParts as $displayPart) $displayName.=$displayPart->text;
+            foreach ($displayParts as $displayPart) {
+                $displayName .= $displayPart->text;
+            }
 
-            $this->froms[] = ["name"=>$displayName,
-                            "address"=>$parsedFrom["address"]];
+            $this->froms[] = ["name" => $displayName,
+                            "address" => $parsedFrom["address"]];
         }
 
-        $this->fromString=implode(", ",array_map(function($from){
-            if ($from["name"]==$from["address"]) return $from["address"];
-            else return $from["name"]." (".$from["address"].")";
-        },$this->froms));
+        $this->fromString = implode(", ", array_map(function ($from) {
+            if ($from["name"] == $from["address"]) {
+                return $from["address"];
+            } else {
+                return $from["name"]." (".$from["address"].")";
+            }
+        }, $this->froms));
 
-        $this->fromStringFormatted=implode(", ",array_map(function($from){
-            if ($from["name"]==$from["address"]) return $from["address"];
-            else return $from["name"]." (<info>".$from["address"]."</info>)";
-        },$this->froms));
+        $this->fromStringFormatted = implode(", ", array_map(function ($from) {
+            if ($from["name"] == $from["address"]) {
+                return $from["address"];
+            } else {
+                return $from["name"]." (<info>".$from["address"]."</info>)";
+            }
+        }, $this->froms));
 
 
         $subjectParts = imap_mime_header_decode($_headers->Subject);
-        foreach ($subjectParts as $subjectPart)
-        {
-            $this->subject.=$subjectPart->text;
+        foreach ($subjectParts as $subjectPart) {
+            $this->subject .= $subjectPart->text;
         }
-        if (!$this->subject) $this->subject="";
-        if (isset($_headers->Date))
-        {
-            $formatsToTry[]=DateTime::RFC2822;
-            $formatsToTry[]=DateTime::RFC2822." (e)";
-            $formatsToTry[]=DateTime::RFC2822." #CEST#";
-            $formatsToTry[]="d M Y H:i:s O"; //29 Jun 2023 22:50:23 -0000
-            $formatsToTry[]=DateTime::RFC2822."*";
-            foreach ($formatsToTry as $format)
-            {
-                $dateTime = DateTimeImmutable::createFromFormat($format,$_headers->Date);
-                if ($dateTime instanceof DateTimeImmutable)
-                {
+        if (!$this->subject) {
+            $this->subject = "";
+        }
+        if (isset($_headers->Date)) {
+            $formatsToTry[] = DateTime::RFC2822;
+            $formatsToTry[] = DateTime::RFC2822." (e)";
+            $formatsToTry[] = DateTime::RFC2822." #CEST#";
+            $formatsToTry[] = "d M Y H:i:s O"; //29 Jun 2023 22:50:23 -0000
+            $formatsToTry[] = DateTime::RFC2822."*";
+            foreach ($formatsToTry as $format) {
+                $dateTime = DateTimeImmutable::createFromFormat($format, $_headers->Date);
+                if ($dateTime instanceof DateTimeImmutable) {
                     $this->dateTime = $dateTime;
                     break;
                 }
             }
-            if (!($this->dateTime instanceof DateTimeImmutable))
-            {
+            if (!($this->dateTime instanceof DateTimeImmutable)) {
                 var_dump($_headers);
                 throw new MailParseException("Could not parse Date from email. Date was: $_headers->Date");
             }
+        } else {
+            $this->dateTime = new DateTimeImmutable();
         }
-        else $this->dateTime = new DateTimeImmutable();
 
 
     }
@@ -121,8 +129,11 @@ class MailInfo
      */
     public function fromDisplayName(): string
     {
-        if ($this->froms[0]["name"] == $this->froms[0]["address"]) return "";
-        else return $this->froms[0]["name"];
+        if ($this->froms[0]["name"] == $this->froms[0]["address"]) {
+            return "";
+        } else {
+            return $this->froms[0]["name"];
+        }
     }
 
     /**
@@ -150,7 +161,7 @@ class MailInfo
      */
     public function uniqueIdentifier(): string
     {
-        return md5(implode("+",[
+        return md5(implode("+", [
             $this->printableFrom(),
             $this->subject(),
             $this->dateTime()->format("Y-m-d_H:is")]));

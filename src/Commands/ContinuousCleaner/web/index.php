@@ -71,12 +71,10 @@ scratch. This page gets rid of all links and provides the needed markup only.
                     </li>
                     <?php
                         $status = json_decode(file_get_contents(__DIR__."/../../../../data/status.json"));
-                        if ($status && $status->accounts && count($status->accounts)>0)
-                        {
-                            foreach ($status->accounts as $account)
-                            {
+                    if ($status && $status->accounts && count($status->accounts) > 0) {
+                        foreach ($status->accounts as $account) {
 
-                    ?>
+                            ?>
                     <li class="nav-item menu-open">
                         <a href="#" class="nav-link">
                             <i class="nav-icon fas fa-envelope"></i>
@@ -107,8 +105,8 @@ scratch. This page gets rid of all links and provides the needed markup only.
                         </ul>
                     </li>
                     <?php
-                            }
                         }
+                    }
                     ?>
                     <li class="nav-item">
                         <a href="#" class="nav-link" data-nav-item="logs">

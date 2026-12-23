@@ -21,13 +21,12 @@ class Database
      * @param string $_dataDir The dataDir where the data should be loaded from / saved to
      * @param int $_writeEveryNth
      */
-    function __construct(string $_dataDir, int $_writeEveryNth=1)
+    public function __construct(string $_dataDir, int $_writeEveryNth = 1)
     {
         $this->dataDir = $_dataDir;
         $this->writeEveryNth = $_writeEveryNth;
-        if (!is_dir($_dataDir))
-        {
-            mkdir($_dataDir,0777,true);
+        if (!is_dir($_dataDir)) {
+            mkdir($_dataDir, 0777, true);
         }
 
     }
@@ -48,11 +47,11 @@ class Database
      * @param DateTimeImmutable $_date The date on which the value should be incremented.
      * @param int $_amount The amount to increment the value.
      */
-    public function incrementValue(string $_valueName, DateTimeImmutable $_date, int $_amount = 1, $_uniqueValueIdentifier=null)
+    public function incrementValue(string $_valueName, DateTimeImmutable $_date, int $_amount = 1, $_uniqueValueIdentifier = null)
     {
         $monthIndex = $_date->format("Y-m");
         $this->makeSureMonthExists($monthIndex);
-        $this->monthDatas[$monthIndex]->incrementValue($_valueName,$_date,$_amount,$_uniqueValueIdentifier);
+        $this->monthDatas[$monthIndex]->incrementValue($_valueName, $_date, $_amount, $_uniqueValueIdentifier);
         $this->numIncrements++;
         $this->doSaveIfNecessary();
     }
@@ -102,19 +101,20 @@ class Database
      */
     private function doSaveIfNecessary()
     {
-        if ($this->numIncrements >= $this->writeEveryNth)
-        {
+        if ($this->numIncrements >= $this->writeEveryNth) {
             $this->numIncrements = 0;
-            foreach ($this->monthDatas as $monthData)
-            {
-                if ($monthData->isDirty())
-                {
+            foreach ($this->monthDatas as $monthData) {
+                if ($monthData->isDirty()) {
                     //if ($monthData->getMonth()=="2024-12") echo "Writing statsdb! ".var_dump($monthData)."\n";
                     $jsonData = json_encode($monthData);
-                    if (strlen($jsonData)==0) throw new \Exception("Stats data is empty!");
+                    if (strlen($jsonData) == 0) {
+                        throw new \Exception("Stats data is empty!");
+                    }
                     $saveFilename = $this->dataDir."/".$monthData->getMonth().".json";
-                    $bytesWritten = file_put_contents($saveFilename,$jsonData);
-                    if ($bytesWritten!=strlen($jsonData)) throw new \RuntimeException("Could not write StatsDB to disk. Disk full?");
+                    $bytesWritten = file_put_contents($saveFilename, $jsonData);
+                    if ($bytesWritten != strlen($jsonData)) {
+                        throw new \RuntimeException("Could not write StatsDB to disk. Disk full?");
+                    }
                 }
             }
         }
@@ -129,13 +129,16 @@ class Database
     {
         if (!isset($this->monthDatas[$_monthIndex])) {
             $monthFilename = $this->dataDir . "/" . $_monthIndex . ".json";
-            if (is_readable($monthFilename))
-            {
+            if (is_readable($monthFilename)) {
                 $monthJson = json_decode(file_get_contents($monthFilename));
-                if ($monthJson) $monthData = MonthData::createFromJSON($monthJson, array_keys($this->valueNames));
-                else $monthData = new MonthData($_monthIndex, array_keys($this->valueNames));
+                if ($monthJson) {
+                    $monthData = MonthData::createFromJSON($monthJson, array_keys($this->valueNames));
+                } else {
+                    $monthData = new MonthData($_monthIndex, array_keys($this->valueNames));
+                }
+            } else {
+                $monthData = new MonthData($_monthIndex, array_keys($this->valueNames));
             }
-            else $monthData = new MonthData($_monthIndex, array_keys($this->valueNames));
             $this->monthDatas[$_monthIndex] = $monthData;
         }
     }

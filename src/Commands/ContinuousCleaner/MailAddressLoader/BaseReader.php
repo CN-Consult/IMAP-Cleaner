@@ -13,12 +13,12 @@ abstract class BaseReader
      * @param string $_filename The filename that should be checked.
      * @return bool true if reading this file is possible
      */
-    public abstract function canRead(string $_filename): bool;
+    abstract public function canRead(string $_filename): bool;
 
     /**
      * Read all addresses contained in \d $_filename and returns an array of all found addresses
      * @param string $_filename The filename to load addresses from
      * @return array An array that contains the read addresses as keys! The values can be the Full names of the people if supported by the fileformat
      */
-    public abstract function readAddressesFrom(string $_filename): array;
+    abstract public function readAddressesFrom(string $_filename): array;
 }

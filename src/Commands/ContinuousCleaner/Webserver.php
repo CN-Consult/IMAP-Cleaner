@@ -14,7 +14,7 @@ class Webserver
      */
     private $webserverProcess;
 
-    public function __construct($_port,OutputInterface $_output)
+    public function __construct($_port, OutputInterface $_output)
     {
         $this->port = $_port;
         $this->output = $_output;
@@ -51,7 +51,7 @@ class Webserver
     {
         $this->prepareDashboardAssets();
         $this->output->write("Starting webserver on port $this->port...");
-        $this->webserverProcess = new Process(["php","-S", "0.0.0.0:$this->port"],__DIR__."/web/");
+        $this->webserverProcess = new Process(["php","-S", "0.0.0.0:$this->port"], __DIR__."/web/");
         $this->webserverProcess->start();
         $this->output->writeln(" Done");
         $this->updateOutput();
@@ -59,13 +59,10 @@ class Webserver
 
     public function updateOutput()
     {
-        if ($this->webserverProcess->isRunning())
-        {
+        if ($this->webserverProcess->isRunning()) {
             $this->output->write($this->webserverProcess->getIncrementalErrorOutput());
             $this->output->write($this->webserverProcess->getIncrementalOutput());
-        }
-        else
-        {
+        } else {
             $this->output->writeln("<error>Detected webserver not running anymore, restarting it...</error>");
             $this->start();
         }

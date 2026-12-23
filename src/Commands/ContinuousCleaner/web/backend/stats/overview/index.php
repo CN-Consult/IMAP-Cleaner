@@ -1,13 +1,14 @@
 <?php
+
 $accountEmail = require(__DIR__."/../../init.php");
 
 
 $statsDB = \ImapCleaner\Commands\ContinuousCleaner\StatsDB\Factory::create($accountEmail);
 
-$valuesOfToday=$statsDB->getValuesOfDay(new DateTimeImmutable());
+$valuesOfToday = $statsDB->getValuesOfDay(new DateTimeImmutable());
 
 //load data from the last 7 days
-$lastSevenDaysData=[$valuesOfToday];
+$lastSevenDaysData = [$valuesOfToday];
 
 $endDate = new DateTime();
 $startDate = new DateTime();
@@ -34,7 +35,7 @@ foreach ($dateRange as $date) {
     $lastThirtyDaysData[] = $statsDB->getValuesOfDay($date);
 }
 
-$frontendData=[
+$frontendData = [
     "today" => [$valuesOfToday["mails_blacklisted"],$valuesOfToday["mails_graylisted"],$valuesOfToday["mails_unknown"],$valuesOfToday["mails_whitelisted"]],
     "lastSevenDays" => [
         array_sum(array_column($lastSevenDaysData, 'mails_blacklisted')),

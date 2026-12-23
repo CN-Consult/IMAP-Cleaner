@@ -50,8 +50,12 @@ class MailAddressList
     {
 
         //we first automatically create the dynamic files if they do not yet exist:
-        if (!is_file($_directory."/dynamic.list")) touch($_directory."/dynamic.list");
-        if (!is_file($_directory."/dynamic.domains")) touch($_directory."/dynamic.domains");
+        if (!is_file($_directory."/dynamic.list")) {
+            touch($_directory."/dynamic.list");
+        }
+        if (!is_file($_directory."/dynamic.domains")) {
+            touch($_directory."/dynamic.domains");
+        }
 
         $this->output->writeln("Loading Mail Addresses from $_directory...");
         /** @var BaseReader[] $readers */
@@ -59,36 +63,27 @@ class MailAddressList
         $filesInDir = glob($_directory."/*.*");
         arsort($filesInDir);
 
-        foreach ($filesInDir as $filename)
-        {
+        foreach ($filesInDir as $filename) {
             $couldRead = false;
             $numLoaded = 0;
             $numNewAddresses = 0;
-            if (str_ends_with($filename,"dynamic.list"))
-            { //special handling for the dynamic list
+            if (str_ends_with($filename, "dynamic.list")) { //special handling for the dynamic list
                 $this->dynamicList = new ListReader();
                 $dynamicMailAddresses = $this->dynamicList->readAddressesFrom($filename);
                 $numLoaded = count($dynamicMailAddresses);
                 $this->mailAddresses = array_merge($this->mailAddresses, $dynamicMailAddresses);
                 $this->output->writeln("Loaded $numLoaded addresses from <info>dynamic.list</info>");
-            }
-            else if (str_ends_with($filename,"dynamic.domains"))
-            { //special handling for the dynamic domains list
+            } elseif (str_ends_with($filename, "dynamic.domains")) { //special handling for the dynamic domains list
                 $this->dynamicDomains = new DomainReader();
                 $this->dynamicDomains->readAddressesFrom($filename);
                 $this->domainLists[] = $this->dynamicDomains;
-            }
-            else
-            { //normal files are simply read
+            } else { //normal files are simply read
                 $wasDomainLoad = false;
                 $couldRead = false;
-                foreach ($readers as $reader)
-                {
-                    if ($reader->canRead($filename))
-                    {
+                foreach ($readers as $reader) {
+                    if ($reader->canRead($filename)) {
                         $mailAddresses = $reader->readAddressesFrom($filename);
-                        if ($reader instanceof DomainReader)
-                        { //special handling for domain lists, we must save them because matching is done differently
+                        if ($reader instanceof DomainReader) { //special handling for domain lists, we must save them because matching is done differently
                             $this->domainLists[] = clone $reader;
                         }
                         $numLoaded = count($mailAddresses);
@@ -96,20 +91,26 @@ class MailAddressList
                         $this->mailAddresses = array_merge($this->mailAddresses, $mailAddresses);
                         $numNewAddresses = count($this->mailAddresses) - $numExisting;
                         $couldRead = true;
-                        if ($reader instanceof DomainReader) $wasDomainLoad = true;
+                        if ($reader instanceof DomainReader) {
+                            $wasDomainLoad = true;
+                        }
                         break;
                     }
                 }
-                if (!$wasDomainLoad)
-                {
-                    if ($couldRead) $this->output->writeln("Loaded $numLoaded addresses from <info>$filename</info> of which $numNewAddresses where new addresses.");
-                    else $this->output->writeln("Skipped unsupported file $filename");
+                if (!$wasDomainLoad) {
+                    if ($couldRead) {
+                        $this->output->writeln("Loaded $numLoaded addresses from <info>$filename</info> of which $numNewAddresses where new addresses.");
+                    } else {
+                        $this->output->writeln("Skipped unsupported file $filename");
+                    }
                 }
             }
         }
 
         $numDomains = 0;
-        foreach ($this->domainLists as $domainList) $numDomains += $domainList->numberOfDomains();
+        foreach ($this->domainLists as $domainList) {
+            $numDomains += $domainList->numberOfDomains();
+        }
         $this->output->writeln("Loading complete, we have <info>".count($this->mailAddresses). "</info> known mail-addresses and <info>$numDomains</info> known domains");
 
     }
@@ -122,15 +123,13 @@ class MailAddressList
      */
     public function isAddressKnown(string $_mailAddress): bool
     {
-        if (isset($this->mailAddresses[$_mailAddress]))
-        {
+        if (isset($this->mailAddresses[$_mailAddress])) {
             return true;
-        }
-        else
-        {
-            foreach ($this->domainLists as $domainList)
-            {
-                if ($domainList->doesMailAddressMatch($_mailAddress)) return true;
+        } else {
+            foreach ($this->domainLists as $domainList) {
+                if ($domainList->doesMailAddressMatch($_mailAddress)) {
+                    return true;
+                }
             }
         }
         //we have not found anything, so we must return false
@@ -143,12 +142,14 @@ class MailAddressList
      * @param string $_fullName The full name of the sender if available. If this is omitted, the mail-address is used instead.
      * @return void
      */
-    public function addMailAddress(string $_mailAddress,string $_fullName = "")
+    public function addMailAddress(string $_mailAddress, string $_fullName = "")
     {
         //persist the email for later user
-        $this->dynamicList->addMailAddress($_mailAddress,$_fullName);
+        $this->dynamicList->addMailAddress($_mailAddress, $_fullName);
         $fullName = $_fullName;
-        if ($fullName == "") $fullName = $_mailAddress;
+        if ($fullName == "") {
+            $fullName = $_mailAddress;
+        }
         //save it to our local array so that subsequent calls to isAddressKnown directly match
         $this->mailAddresses[$_mailAddress] = $fullName;
     }
