@@ -44,14 +44,43 @@
     }
 }
 
-#dashboardStatus .info-box-content {
-    min-width: 0;
-    line-height: 1.4;
+.status-cards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 1rem;
 }
 
-#dashboardStatus .info-box-text,
-#dashboardStatus .info-box-number,
-#dashboardStatus small {
-    white-space: normal;
+@media (max-width: 1279px) {
+    .status-cards {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 575px) {
+    .status-cards {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.status-cards .info-box {
+    margin-bottom: 0;
+    align-items: center;
+}
+
+.status-cards .info-box-icon {
+    align-self: flex-start;
+    flex: none;
+    width: 70px;
+    aspect-ratio: 1;
+}
+
+.status-cards .info-box-content {
+    min-width: 0;
+    line-height: 1.4;
     overflow-wrap: anywhere;
+}
+
+.status-cards .info-box-text {
+    white-space: normal;
 }

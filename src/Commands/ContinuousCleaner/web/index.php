@@ -149,58 +149,42 @@ scratch. This page gets rid of all links and provides the needed markup only.
         <div class="content">
             <div class="container-fluid">
 
-                <div class="row">
-
-                    <div class="col-12 col-sm-6 col-md-3">
-                        <div class="info-box">
-                            <span class="info-box-icon bg-blue elevation-1"><i class="fas fa-envelope"></i></span>
-                            <div class="info-box-content">
-                                <span class="info-box-text">Number of Accounts</span>
-                                <span id="dashboardNumberOfAccounts" class="info-box-number skeleton-loader" style="height:28px" ></span>
-                            </div>
+                <div class="status-cards">
+                    <div class="info-box">
+                        <span class="info-box-icon bg-blue elevation-1"><i class="fas fa-envelope"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Number of Accounts</span>
+                            <span id="dashboardNumberOfAccounts" class="info-box-number skeleton-loader"></span>
                         </div>
                     </div>
 
-                    <div class="col-12 col-sm-6 col-md-3">
-                        <div id="dashboardStatus" class="info-box mb-3">
-                            <span class="info-box-icon bg-success elevation-1"><i class="fas fa-heartbeat"></i></span>
-                            <div class="info-box-content">
-                                <span class="info-box-text">Inbox Cleaner Health</span>
-                                <span class="info-box-number skeleton-loader"></span>
-                                <small class="worker-state"></small>
-                                <small class="last-scan"></small>
-                            </div>
+                    <div id="dashboardStatus" class="info-box">
+                        <span class="info-box-icon bg-success elevation-1"><i class="fas fa-heartbeat"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Inbox Cleaner Health</span>
+                            <span class="info-box-number skeleton-loader"></span>
+                            <small class="worker-state"></small>
+                            <small class="last-scan"></small>
                         </div>
                     </div>
 
-                    <div class="col-12 col-sm-6 col-md-3">
-                        <div class="info-box mb-3">
-                            <span class="info-box-icon bg-success elevation-1"><i class="fas fa-cog"></i></span>
-                            <div class="info-box-content">
-                                <span class="info-box-text">Runtime</span>
-                                <span id="dashboardRuntime" class="info-box-number skeleton-loader" style="height:28px"></span>
-                            </div>
-
-                        </div>
-
-                    </div>
-
-
-                    <div class="clearfix hidden-md-up"></div>
-                    <div class="col-12 col-sm-6 col-md-3">
-                        <div id="dashboardMemoryUsage" class="info-box mb-3">
-                            <span class="info-box-icon bg-warning elevation-1"><i class="fas fa-memory"></i></span>
-                            <div class="info-box-content">
-                                <span class="info-box-text">Current Memory Usage</span>
-                                <span class="info-box-number skeleton-loader" style="height:28px"></span>
-                            </div>
+                    <div class="info-box">
+                        <span class="info-box-icon bg-success elevation-1"><i class="fas fa-cog"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Runtime</span>
+                            <span id="dashboardRuntime" class="info-box-number skeleton-loader"></span>
                         </div>
                     </div>
 
-
-
+                    <div id="dashboardMemoryUsage" class="info-box">
+                        <span class="info-box-icon bg-warning elevation-1"><i class="fas fa-memory"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Current Memory Usage</span>
+                            <span class="info-box-number skeleton-loader"></span>
+                        </div>
+                    </div>
                 </div>
-                <!-- /.row -->
+
                 <h5 class="mb-2 mt-4">Configured Accounts</h5>
                 <div class="row">
                     <div class="col-lg-3 col-6">
