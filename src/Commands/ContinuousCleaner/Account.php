@@ -267,7 +267,7 @@ class Account
      */
     private function moveToProbablySpam($_imapConnection, string $_mailUID)
     {
-        return $this->moveMail($_imapConnection,$_mailUID,$this->config->probablySpamTargetFolder);
+        return $this->moveMail($_imapConnection, $_mailUID, $this->config->probablySpamTargetFolder);
     }
 
 }

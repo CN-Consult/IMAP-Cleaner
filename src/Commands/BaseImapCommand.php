@@ -116,7 +116,7 @@ class BaseImapCommand extends \Symfony\Component\Console\Command\Command
                 if (!$askedValue) {
                     throw new \Exception("Cannot continue without $requiredOption, aborting!");
                 } else {
-                    $_input->setOption($requiredOption,$askedValue);
+                    $_input->setOption($requiredOption, $askedValue);
                 }
             }
         }
