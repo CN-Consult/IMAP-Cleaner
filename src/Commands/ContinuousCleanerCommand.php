@@ -14,6 +14,7 @@ use ImapCleaner\Statistics\Database;
 use ImapCleaner\Storage\AccountRepository;
 use ImapCleaner\Storage\SqliteRuleRepository;
 use ImapCleaner\Storage\SqliteStore;
+use ImapCleaner\Storage\ActivityLog;
 use ImapCleaner\Worker\StatusTracker;
 use ImapCleaner\Commands\ContinuousCleaner\Webserver;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionException;
@@ -78,13 +79,26 @@ class ContinuousCleanerCommand extends BaseImapCommand
         $statusTracker->setAccounts([$config], $id, $dry);
         $webServer = $_input->getOption('no-web') ? null : new Webserver($_input->getOption("webServerPort"), $_output);
         $webServer?->start();
+        $log = $dry ? null : new ActivityLog($db, $id);
+        $log?->prune();
+        $log?->write('worker', 'Worker started');
+        $nextCleanup = time() + 3600;
         $retry = 2;
+        $failed = false;
         while (!$shutdown->requested) {
             try {
+                if (time() >= $nextCleanup) {
+                    $log?->prune();
+                    $nextCleanup = time() + 3600;
+                }
                 $scanner->scan();
                 if ($processor && !$shutdown->requested) {
                     $statusTracker->updateStatus('processing reviews');
                     $processor->process();
+                }
+                if ($failed) {
+                    $log?->write('worker', 'Scan recovered');
+                    $failed = false;
                 }
                 $retry = 2;
                 $wait = 20;
@@ -94,8 +108,16 @@ class ContinuousCleanerCommand extends BaseImapCommand
             } catch (\Exception $e) {
                 $wait = $retry;
                 $retry = min(60, $retry * 2);
-                $statusTracker->schedule($wait, $e instanceof ImapConnectionException ? 'reconnecting' : 'retrying');
-                $_output->writeln("Scan failed: ".$e->getMessage().". Retrying in $wait seconds.", OutputInterface::OUTPUT_RAW);
+                $connection = $e instanceof ImapConnectionException;
+                $reason = $statusTracker->failure($connection);
+                $failed = true;
+                $statusTracker->schedule($wait, $connection ? 'reconnecting' : 'retrying');
+                try {
+                    $log?->write('error', $reason." · retry in $wait seconds");
+                } catch (\PDOException) {
+                    $_output->writeln('Could not write activity log.');
+                }
+                $_output->writeln("Scan failed: $reason. Retrying in $wait seconds.", OutputInterface::OUTPUT_RAW);
             }
             if ($shutdown->requested) {
                 break;
@@ -109,6 +131,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
         }
         $webServer?->stop();
         $statusTracker->updateStatus('stopped');
+        $log?->write('worker', 'Worker stopped');
         return self::SUCCESS;
     }
 }

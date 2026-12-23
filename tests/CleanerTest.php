@@ -197,9 +197,18 @@ final class CleanerTest extends TestCase
             $this->waitForSleep($worker);
             self::assertStringContainsString('Scan failed', $worker->getOutput());
             self::assertSame('reconnecting', json_decode(file_get_contents('data/status.json'))->status);
+            $status = json_decode(file_get_contents('data/status.json'));
+            self::assertSame('IMAP connection failed', $status->error->reason);
+            self::assertNull($status->lastConnection);
             (new Process($server))->mustRun();
             $offline = false;
             $this->waitForSleep($worker);
+            $status = json_decode(file_get_contents('data/status.json'));
+            self::assertNull($status->error);
+            self::assertIsInt($status->lastConnection);
+            $db = SqliteStore::read($this->path);
+            self::assertGreaterThan(0, $db->query("SELECT COUNT(*) FROM events WHERE kind='error'")->fetchColumn());
+            self::assertSame(1, $db->query("SELECT COUNT(*) FROM events WHERE reason='Scan recovered'")->fetchColumn());
             self::assertSame('idle', json_decode(file_get_contents('data/status.json'))->status);
             self::assertSame(['Offer'], TestMailbox::subjects('Spam'));
         } finally {
@@ -273,6 +282,16 @@ final class CleanerTest extends TestCase
             }
             $stats = json_decode($this->fetch($url.'backend/stats/overview/', $cookie), true, flags: JSON_THROW_ON_ERROR);
             self::assertSame([1, 1, 1, 1], $stats['today']);
+            $api = $url.'backend/activity/';
+            $summary = json_decode($this->fetch($api.'?days=7', $cookie), true);
+            self::assertSame([4, 1, 1], [$summary['scanned'], $summary['spam'], $summary['pending']]);
+            self::assertSame('*.ads.example.test', $summary['wildcards'][0]['label']);
+            $this->fetch($api, $cookie, ['q' => 'ads.example.test'], '', 403);
+            self::assertSame(1, preg_match('/name="csrf-token" content="([a-f0-9]+)"/', $this->fetch($url, $cookie), $matches));
+            $result = json_decode($this->fetch($api, $cookie, ['q' => 'ads.example.test'], $matches[1]), true);
+            self::assertSame(1, $result['total']);
+            self::assertSame('Matched rule', $result['items'][0]['reason']);
+            $this->fetch($api, $cookie, ['from' => '2025-02-29'], $matches[1], 400);
         } finally {
             $worker->stop();
         }
@@ -395,7 +414,7 @@ final class CleanerTest extends TestCase
             $this->waitForSleep($worker);
             $url = 'http://127.0.0.1:18092/';
             $api = $url.'backend/reviews/';
-            foreach (['', 'backend/status/', 'backend/stats/overview/', 'backend/reviews/'] as $path) {
+            foreach (['', 'backend/status/', 'backend/stats/overview/', 'backend/reviews/', 'backend/activity/'] as $path) {
                 $this->fetch($url.$path, '', expected: 401);
             }
             $cookie = $this->login($url);

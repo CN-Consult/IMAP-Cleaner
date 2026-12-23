@@ -27,6 +27,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
 
     <link rel="stylesheet" href="dashboard.css?v=<?= hash_file('crc32b', __DIR__.'/dashboard.css') ?>">
     <link rel="stylesheet" href="rules.css?v=<?= hash_file('crc32b', __DIR__.'/rules.css') ?>">
+    <link rel="stylesheet" href="activity.css?v=<?= hash_file('crc32b', __DIR__.'/activity.css') ?>">
 </head>
 <body class="hold-transition sidebar-mini">
 <div class="wrapper">
@@ -129,7 +130,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                     </li>
                     <?php endforeach; ?>
                     <li class="nav-item">
-                        <a href="#" class="nav-link" data-nav-item="logs">
+                        <a href="#logs" id="logsNav" class="nav-link" data-nav-item="logs">
                             <i class="nav-icon fas fa-file-medical-alt"></i>
                             <p>Logs</p>
                         </a>
@@ -143,41 +144,16 @@ scratch. This page gets rid of all links and provides the needed markup only.
 
     <!-- Content Wrapper. Contains page content -->
     <div class="content-wrapper dashboard">
-        <!-- Content Header (Page header) -->
-        <div class="content-header">
-            <div class="container-fluid">
-                <div class="row mb-2">
-                    <div class="col-sm-6">
-                        <h1 class="m-0">Dashboard</h1>
-                        <p>This is the dasbhoard of Inbox Cleaner. It shows you all necessary information so you can rest assured that it's doing its thing to keep your inbox clean!
-                            <i class="icon fa fa-broom"></i>
-                        </p>
-                    </div><!-- /.col -->
-                    <div class="col-sm-6">
-                        <ol class="float-sm-right">
-                            <span class="right badge badge-btn">Inbox Cleaner v<?= Version::CURRENT ?></span>
-                            <!--<li class="breadcrumb-item"><a href="#">Home</a></li>
-                            <li class="breadcrumb-item active">Dashboard</li>-->
-                        </ol>
-                    </div> <!--/.col -->
-                </div><!-- /.row -->
-            </div><!-- /.container-fluid -->
+        <div class="ops-heading">
+            <div>
+                <h1>Dashboard</h1>
+                <div class="rq-sub"><?= htmlspecialchars($status->accounts[0]->accountName ?? '') ?> · <?= htmlspecialchars($status->accounts[0]->email ?? '') ?></div>
+            </div>
+            <a href="#reviews" class="btn btn-primary rq-link"><i class="fas fa-inbox mr-1"></i> Review queue</a>
         </div>
-        <!-- /.content-header -->
-
-        <!-- Main content -->
-        <div class="content">
-            <div class="container-fluid">
-
-                <div class="status-cards">
-                    <div class="info-box">
-                        <span class="info-box-icon bg-blue elevation-1"><i class="fas fa-envelope"></i></span>
-                        <div class="info-box-content">
-                            <span class="info-box-text">Number of Accounts</span>
-                            <span id="dashboardNumberOfAccounts" class="info-box-number skeleton-loader"></span>
-                        </div>
-                    </div>
-
+        <div id="ops-alert" class="alert alert-warning" role="alert" hidden></div>
+        <div id="ops-unavailable" class="alert alert-secondary" role="status" hidden></div>
+        <div class="status-cards">
                     <div id="dashboardStatus" class="info-box">
                         <span class="info-box-icon bg-success elevation-1"><i class="fas fa-heartbeat"></i></span>
                         <div class="info-box-content">
@@ -189,46 +165,32 @@ scratch. This page gets rid of all links and provides the needed markup only.
                     </div>
 
                     <div class="info-box">
-                        <span class="info-box-icon bg-success elevation-1"><i class="fas fa-cog"></i></span>
+                        <span class="info-box-icon bg-blue elevation-1"><i class="fas fa-plug"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Last IMAP connection</span>
+                            <span id="ops-connection" class="info-box-number">—</span>
+                            <small id="ops-connection-date"></small>
+                        </div>
+                    </div>
+                    <div class="info-box">
+                        <span class="info-box-icon bg-warning elevation-1"><i class="fas fa-inbox"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text">Open reviews</span>
+                            <span id="ops-pending" class="info-box-number">—</span>
+                            <small id="ops-queued"></small>
+                        </div>
+                    </div>
+                    <div class="info-box" id="dashboardMemoryUsage">
+                        <span class="info-box-icon bg-info elevation-1"><i class="fas fa-cog"></i></span>
                         <div class="info-box-content">
                             <span class="info-box-text">Runtime</span>
-                            <span id="dashboardRuntime" class="info-box-number skeleton-loader"></span>
+                            <span id="dashboardRuntime" class="info-box-number">—</span>
+                            <small id="ops-memory"></small>
                         </div>
                     </div>
-
-                    <div id="dashboardMemoryUsage" class="info-box">
-                        <span class="info-box-icon bg-warning elevation-1"><i class="fas fa-memory"></i></span>
-                        <div class="info-box-content">
-                            <span class="info-box-text">Current Memory Usage</span>
-                            <span class="info-box-number skeleton-loader"></span>
-                        </div>
-                    </div>
-                </div>
-
-                <h5 class="mb-2 mt-4">Configured Accounts</h5>
-                <div class="row">
-                    <div class="col-lg-3 col-6">
-
-                        <div class="small-box bg-blue">
-                            <div class="inner">
-                                <h4><?= htmlspecialchars($status->accounts[0]->accountName ?? "") ?></h4>
-                                <p><?= htmlspecialchars($status->accounts[0]->email ?? "") ?></p>
-                            </div>
-                            <div class="icon">
-                                <i class="fas fa-envelope"></i>
-                            </div>
-                            <a href="#reviews" class="small-box-footer rq-link">
-                                Review messages <i class="fas fa-arrow-circle-right"></i>
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </div><!-- /.container-fluid -->
         </div>
-
-        <!-- /.content -->
+        <?php require __DIR__.'/../activity.php'; ?>
     </div>
-    <!-- /.content-wrapper -->
 
     <?php require __DIR__.'/../reviews.php'; ?>
     <?php require __DIR__.'/../rules.php'; ?>
@@ -383,11 +345,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
         <!-- /.content -->
     </div>
 
-    <div class="content-wrapper logs" style="display:none;">
-        <div class="content">
-            <h2>TODO: Implement logs</h2>
-        </div>
-    </div>
+    <?php require __DIR__.'/../logs.php'; ?>
 
     <!-- Main Footer -->
     <footer class="main-footer">
@@ -415,5 +373,6 @@ scratch. This page gets rid of all links and provides the needed markup only.
 <script src="accounts.js?v=<?= hash_file('crc32b', __DIR__.'/accounts.js') ?>"></script>
 <script src="reviews.js?v=<?= hash_file('crc32b', __DIR__.'/reviews.js') ?>"></script>
 <script src="rules.js?v=<?= hash_file('crc32b', __DIR__.'/rules.js') ?>"></script>
+<script src="activity.js?v=<?= hash_file('crc32b', __DIR__.'/activity.js') ?>"></script>
 </body>
 </html>

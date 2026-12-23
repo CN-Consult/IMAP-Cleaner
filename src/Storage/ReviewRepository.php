@@ -3,6 +3,7 @@
 namespace ImapCleaner\Storage;
 
 use ImapCleaner\Classification\Classifier;
+use ImapCleaner\Classification\Rule;
 use ImapCleaner\Classification\Verdict;
 use ImapCleaner\Decision\Decision;
 use ImapCleaner\Mail\MailAddress;
@@ -11,9 +12,11 @@ use LogicException;
 final readonly class ReviewRepository
 {
     private SqliteRuleRepository $rules;
+    private ActivityLog $log;
 
     public function __construct(private SqliteStore $db, private int $account)
     {
+        $this->log = new ActivityLog($db, $account);
         $this->rules = new SqliteRuleRepository($db, $account);
     }
 
@@ -77,14 +80,16 @@ final readonly class ReviewRepository
                 throw new LogicException('Review queue changed');
             }
             $row = $this->db->query(
-                'SELECT m.sender,m.display_name FROM reviews r JOIN messages m ON m.id=r.message_id
+                'SELECT m.id,m.sender,m.display_name FROM reviews r JOIN messages m ON m.id=r.message_id
                  WHERE r.id=? AND r.decision IS NULL AND m.account_id=?',
                 [$reviewId, $this->account]
             )->fetch();
             if (!$row) {
                 throw new LogicException('Review not open for this account');
             }
+            $source = $revision === null ? 'CLI' : 'Web';
             if ($choice === 'later') {
+                $this->log->write('review', $source.' · Deferred', $row['id']);
                 $this->db->query('UPDATE reviews SET deferred_at=? WHERE id=?', [(new \DateTimeImmutable())->format('Y-m-d H:i:s.u'), $reviewId]);
                 return;
             }
@@ -96,7 +101,7 @@ final readonly class ReviewRepository
             if (!$decision) {
                 throw new LogicException('Invalid review choice');
             }
-            $this->close($reviewId, $choice);
+            $this->close($reviewId, $choice, $source.' decision · '.$choice, $decision->verdict, $decision->newRule);
             if ($decision->newRule) {
                 $this->rules->learn($decision->newRule, $row['display_name'], $revision === null ? 'cli' : 'web');
                 $this->rules->hit($decision->newRule);
@@ -105,8 +110,11 @@ final readonly class ReviewRepository
         });
     }
 
-    private function close(int $id, string $choice): void
+    private function close(int $id, string $choice, string $reason, ?Verdict $verdict = null, ?Rule $rule = null): void
     {
+        $message = $this->db->query('SELECT message_id FROM reviews WHERE id=?', [$id])->fetchColumn();
+        $this->log->write('review', $reason, $message, $verdict, $rule);
+        $this->db->query("UPDATE messages SET subject='', display_name='' WHERE id=?", [$message]);
         $this->db->query('UPDATE reviews SET preview=NULL,decision=?,decided_at=CURRENT_TIMESTAMP WHERE id=?', [$choice, $id]);
         if ($choice !== 'missing') {
             $this->db->query('INSERT INTO actions(review_id) VALUES(?)', [$id]);
@@ -119,7 +127,7 @@ final readonly class ReviewRepository
         foreach ($this->pending() as $row) {
             if ($row['sender'] && ($rule = $classifier->match(new MailAddress($row['sender'])))) {
                 $this->rules->hit($rule);
-                $this->close($row['id'], $rule->verdict->value.':rule');
+                $this->close($row['id'], $rule->verdict->value.':rule', 'Matched rule in quarantine', $rule->verdict, $rule);
             }
         }
     }
@@ -129,7 +137,7 @@ final readonly class ReviewRepository
         $this->db->transaction(function () use ($folder, $validity, $active) {
             foreach ($this->pending() as $row) {
                 if ($row['folder'] !== $folder || $row['uid_validity'] !== $validity || !isset($active[$row['uid']])) {
-                    $this->close($row['id'], 'missing');
+                    $this->close($row['id'], 'missing', 'Message gone or mailbox identity changed');
                 }
             }
             $this->applyRules();
@@ -146,12 +154,24 @@ final readonly class ReviewRepository
         )->fetchAll();
     }
 
-    public function actionState(int $id, string $state, ?string $outcome = null): void
+    public function actionState(int $id, string $state, ?string $outcome = null, ?string $target = null): void
     {
-        $this->db->query(
-            'UPDATE actions SET state=?,outcome=? WHERE id=? AND review_id IN
-             (SELECT r.id FROM reviews r JOIN messages m ON r.message_id=m.id WHERE m.account_id=?)',
-            [$state, $outcome, $id, $this->account]
-        );
+        $this->db->transaction(function () use ($id, $state, $outcome, $target) {
+            $message = $this->db->query(
+                'SELECT m.id FROM actions a JOIN reviews r ON r.id=a.review_id JOIN messages m ON m.id=r.message_id
+                 WHERE a.id=? AND m.account_id=?',
+                [$id, $this->account]
+            )->fetchColumn();
+            if (!$message) {
+                throw new LogicException('Unknown action');
+            }
+            $this->db->query('UPDATE actions SET state=?,outcome=? WHERE id=?', [$state, $outcome, $id]);
+            if ($state === 'failed') {
+                $this->log->write('error', 'Review move failed · retry pending', $message, target: $target);
+            } elseif ($state === 'done') {
+                $reason = $outcome === 'moved' ? 'Review move completed' : 'Move skipped · message gone or mailbox identity changed';
+                $this->log->write('action', $reason, $message, target: $target);
+            }
+        });
     }
 }

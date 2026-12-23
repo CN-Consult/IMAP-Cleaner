@@ -16,11 +16,13 @@ function updateDashboard() {
         dataType: "json",
         timeout: 3000
     }).done(function(data) {
-        $("#dashboardNumberOfAccounts").text(data.numAccounts);
-        $("#dashboardMemoryUsage .info-box-icon").removeClass("bg-danger bg-warning bg-success")
-            .addClass(data.memUsage < 151943040 ? "bg-success" : data.memUsage < 701943040 ? "bg-warning" : "bg-danger");
-        $("#dashboardMemoryUsage .info-box-number").text(data.memUsageHuman);
         $("#dashboardRuntime").text(data.runtimeHuman);
+        $("#ops-memory").text(data.memUsageHuman + ' memory · ' + data.numAccounts + (data.numAccounts === 1 ? ' account' : ' accounts'));
+        $("#ops-connection").text(data.lastConnection ? Math.max(0, data.serverTime - data.lastConnection) + 's ago' : 'No connection yet');
+        $("#ops-connection-date").text(data.lastConnection ? new Date(data.lastConnection * 1000).toLocaleString() : '');
+        const warning = [data.dryRun && 'Dry mode · No mailbox changes', data.error &&
+            (data.error.reason + ' · ' + new Date(data.error.time * 1000).toLocaleString())].filter(Boolean).join(' — ');
+        $("#ops-alert").prop('hidden', !warning).text(warning);
 
         let state = data.status.charAt(0).toUpperCase() + data.status.slice(1);
         if (data.health === "not responding") {

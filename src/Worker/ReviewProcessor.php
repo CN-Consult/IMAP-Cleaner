@@ -42,6 +42,7 @@ final readonly class ReviewProcessor
             $folder = $this->config->probablySpamTargetFolder;
             $client = $this->server->open($folder);
             try {
+                $this->status?->connected();
                 if (!$client->uidValidity) {
                     throw new RuntimeException('Missing quarantine UIDVALIDITY');
                 }
@@ -110,10 +111,10 @@ final readonly class ReviewProcessor
             $this->reviews->actionState($id, 'running');
             try {
                 $moved = $client->moveReviewed($uid, $target, $action['decision'] === 'allow:once');
-                $this->reviews->actionState($id, 'done', $moved ? 'moved' : 'missing');
+                $this->reviews->actionState($id, 'done', $moved ? 'moved' : 'missing', $target);
                 $count += (int) $moved;
             } catch (\Exception $e) {
-                $this->reviews->actionState($id, 'failed');
+                $this->reviews->actionState($id, 'failed', null, $target);
                 $failure ??= $e;
                 if ($e instanceof \DirectoryTree\ImapEngine\Exceptions\ImapConnectionException) {
                     break;

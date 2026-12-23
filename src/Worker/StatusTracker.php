@@ -23,6 +23,8 @@ class StatusTracker
         $this->lastUpdateTime = 0;
         //update the status directly at the beginning so that we have the correct data
         $this->status->lastSuccessfulScan = null;
+        $this->status->lastConnection = null;
+        $this->status->error = null;
         $this->status->nextScan = null;
         $this->updateStatus('starting');
     }
@@ -36,6 +38,7 @@ class StatusTracker
     public function setAccounts(array $_accounts, ?int $accountId = null, bool $dryRun = false)
     {
         $this->status->dryRun = $dryRun;
+        $this->status->retentionDays = \ImapCleaner\Storage\ActivityLog::retention();
         $this->status->numAccounts = count($_accounts);
         foreach ($_accounts as $account) {
             $this->status->accounts[] = ['id' => $accountId, 'email' => $account->emailAddress, 'accountName' => $account->accountName];
@@ -43,10 +46,29 @@ class StatusTracker
         $this->saveStatus();
     }
 
+    public function connected(): void
+    {
+        $this->status->lastConnection = time();
+        $this->heartbeat(true);
+    }
+
+    public function failure(bool $connection): string
+    {
+        $reason = $connection ? 'IMAP connection failed' : match ($this->status->status) {
+            'connecting' => 'IMAP login or mailbox selection failed',
+            'loading rules' => 'Could not load rules',
+            'processing reviews' => 'Quarantine synchronization failed',
+            default => 'Inbox processing failed',
+        };
+        $this->status->error = ['reason' => $reason, 'time' => time()];
+        return $reason;
+    }
+
     public function schedule(int $seconds, string $state): void
     {
         $now = time();
         if ($state === 'idle') {
+            $this->status->error = null;
             $this->status->lastSuccessfulScan = $now;
         }
         $this->status->nextScan = $now + $seconds;

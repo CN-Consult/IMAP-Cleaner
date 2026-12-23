@@ -3,6 +3,7 @@
 namespace ImapCleaner\Statistics;
 
 use DateTimeImmutable;
+use ImapCleaner\Storage\ActivityLog;
 use ImapCleaner\Classification\Rule;
 use ImapCleaner\Storage\SqliteRuleRepository;
 use ImapCleaner\Classification\Verdict;
@@ -18,14 +19,28 @@ class Database
     {
     }
 
-    public function record(string $folder, int $validity, int $uid, ?Message $mail, Verdict $verdict, ?string $target, ?Rule $rule = null): void
+    public function record(string $folder, int $validity, int $uid, ?Message $mail, Verdict $verdict, ?string $target, ?Rule $rule = null, ?string $choice = null): void
     {
-        $this->db->transaction(function () use ($folder, $validity, $uid, $mail, $verdict, $target, $rule) {
+        $this->db->transaction(function () use ($folder, $validity, $uid, $mail, $verdict, $target, $rule, $choice) {
             $messages = new MessageRepository($this->db, $this->account);
-            $id = $messages->remember($folder, $validity, $uid, $mail);
-            if (!$messages->recordEvent($id, $verdict, $target)) {
+            $id = $messages->remember($folder, $validity, $uid, $mail, review: false);
+            if (!$messages->markProcessed($id, $verdict)) {
                 return;
             }
+            if ($mail) {
+                // A new verdict for a previously anonymized UID starts a new retention period.
+                $this->db->query(
+                    'UPDATE messages SET sender=?,received_at=? WHERE id=? AND sender IS NULL',
+                    [$mail->sender->value, $mail->date->format(DATE_ATOM), $id]
+                );
+            }
+            $reason = match (true) {
+                $choice !== null => 'CLI decision · '.$choice,
+                $rule !== null => 'Matched rule',
+                !$mail => 'Missing or ambiguous sender',
+                default => 'No matching rule',
+            };
+            (new ActivityLog($this->db, $this->account))->write('classification', $reason, $id, $verdict, $rule, $target);
             if ($rule) {
                 (new SqliteRuleRepository($this->db, $this->account))->hit($rule);
             }

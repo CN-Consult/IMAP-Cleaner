@@ -3,6 +3,7 @@ services:
     image: imap-cleaner-dev:latest
     init: true
     environment:
+      IMAP_CLEANER_LOG_DAYS: "${IMAP_CLEANER_LOG_DAYS:-30}"
       IMAP_CLEANER_FIXTURE: "1"
     build:
       context: .

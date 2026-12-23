@@ -149,11 +149,15 @@ final class PersistenceTest extends TestCase
         $pdo->exec(file_get_contents(__DIR__.'/../resources/migrations/001_initial.sql'));
         $pdo->exec('PRAGMA application_id = 0x494D4150; PRAGMA user_version = 1');
         $pdo->exec("INSERT INTO accounts(server,port,email,name) VALUES('localhost',993,'cleaner@example.test','Old')");
+        $pdo->exec("INSERT INTO messages(account_id,folder,uid_validity,uid,received_at) VALUES(1,'INBOX',1,5,'2024-01-01')");
+        $pdo->exec("INSERT INTO events(message_id,verdict) VALUES(1,'white')");
         $pdo = null;
         $hash = hash_file('sha256', $path);
         $this->cli('new', 'restore', $path)->mustRun();
         $db = SqliteStore::open("$this->root/new");
-        self::assertSame(4, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(5, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame('white', $db->query('SELECT verdict FROM processed')->fetchColumn());
+        self::assertSame('Earlier scan · reason unavailable', $db->query('SELECT reason FROM events')->fetchColumn());
         self::assertSame('Old', $db->query('SELECT name FROM accounts')->fetchColumn());
         self::assertSame($hash, hash_file('sha256', $path));
     }

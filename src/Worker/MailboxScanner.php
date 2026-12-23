@@ -50,6 +50,7 @@ final class MailboxScanner
         $this->status->updateStatus('connecting');
         $client = $this->server->open($this->config->mailbox, $this->dryRun);
         try {
+            $this->status->connected();
             $this->processUnread($client, $decisions);
         } finally {
             $client->disconnect();
@@ -97,7 +98,7 @@ final class MailboxScanner
             ($this->log)(($this->dryRun ? 'Dry run: ' : '')."UID $uid: $verdict->value".($target === null ? '' : " -> $target"));
             if (!$this->dryRun) {
                 $rule = $message ? $decisions->matchingRule($message->sender) : null;
-                $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target, $rule);
+                $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target, $rule, $choice);
                 if ($verdict === Verdict::Allow && $message) {
                     $this->allowed[$uid] = $message->sender;
                 }

@@ -112,7 +112,7 @@ Run the server-independent tests from a built development image without
 starting the Dovecot entrypoint.
 
 ```sh
-docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.php tests/RulesTest.php tests/StabilityTest.php tests/MailboxScannerTest.php tests/PersistenceTest.php
+docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.php tests/RulesTest.php tests/StabilityTest.php tests/MailboxScannerTest.php tests/PersistenceTest.php tests/ActivityLogTest.php
 ```
 
 ## CLI commands
@@ -169,6 +169,30 @@ JSON exported by the dashboard uses each rule's own list and enabled state.
 An import merges duplicates without changing their settings. An invalid
 rule aborts the import. The dashboard records the upload filename as a
 source. No original file is modified.
+
+## Dashboard and activity log
+
+The dashboard shows the running worker's last successful IMAP connection,
+scan status, errors, open reviews and pending moves. Choose a rolling
+24-hour, 7-day or 30-day window for inbox activity. The spam rate is the
+share of recorded inbox classifications blocked directly. A later review
+does not count as another inbox classification. Top domains use those
+same inbox events. Wildcard hits include reviews. The account charts
+continue to use message dates and retain their long-term totals.
+
+Open **Logs** to filter events by account, type, verdict and inclusive UTC
+dates. Search matches literal text in senders, rule patterns, reasons,
+folders and UIDs. The recorded pattern survives rule edits and deletion.
+Earlier scans imported without rule details show an unavailable reason
+and cannot contribute to historical wildcard counts.
+
+Set `IMAP_CLEANER_LOG_DAYS` to an integer from 1 to 3650 (default 30).
+The worker prunes all accounts on startup and hourly. Only complete window
+options within the configured retention period are selectable. Event logs
+exclude subjects, previews and bodies. Open reviews keep their details
+until a decision. Cleanup preserves unfinished moves, open reviews, rules,
+aggregate statistics and identifiers needed to avoid counting the same
+UID and verdict twice. Existing backups retain their original data.
 
 ## Review queue in the browser
 
