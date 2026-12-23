@@ -1,6 +1,7 @@
 <?php
 
-use ImapCleaner\Statistics\Factory;
+use ImapCleaner\Statistics\Database;
+use ImapCleaner\Storage\SqliteStore;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
@@ -8,10 +9,25 @@ require_once __DIR__.'/TestMailbox.php';
 
 final class CleanerTest extends TestCase
 {
+    private string $path;
+
+    protected function setUp(): void
+    {
+        $this->path = sys_get_temp_dir().'/'.uniqid('cleaner-', true).'.sqlite';
+    }
+
+    protected function tearDown(): void
+    {
+        if (is_file($this->path)) {
+            unlink($this->path);
+        }
+    }
+
     private function command(string $name, string ...$arguments): Process
     {
         $process = new Process([PHP_BINARY, 'imap-cleaner.php', "mailbox:$name",
             '--config', 'tests/fixtures/account.ini', ...$arguments]);
+        $process->setEnv(['IMAP_CLEANER_DB' => $this->path]);
         $process->setTimeout(15);
         return $process;
     }
@@ -48,10 +64,14 @@ final class CleanerTest extends TestCase
             $ready = $worker->waitUntil(static fn ($type, $buffer) => str_contains($buffer, 'Sleeping'));
             self::assertTrue($ready, $worker->getErrorOutput().$worker->getOutput());
             self::assertSame(['Block me'], TestMailbox::subjects('Spam'));
-            self::assertStringContainsString('single@example.test', file_get_contents('config/blacklist/dynamic.list'));
+            self::assertSame('', file_get_contents('config/blacklist/dynamic.list'));
+            self::assertSame('single@example.test', SqliteStore::read($this->path)->query('SELECT value FROM rules')->fetchColumn());
         } finally {
             $worker->stop();
         }
+        TestMailbox::deliver('single@example.test', 'Again');
+        $this->runScan(18081);
+        self::assertEqualsCanonicalizing(['Block me', 'Again'], TestMailbox::subjects('Spam'));
     }
 
     private function runScan(int $port, ?string $input = null, string ...$options): void
@@ -107,6 +127,7 @@ final class CleanerTest extends TestCase
         TestMailbox::deliver('new@a.shop.co.uk', 'Unseen');
         unlink('config/blacklist/dynamic.domains');
         $this->runScan(18083, "0\n", '--dryMode', '-i');
+        self::assertFileDoesNotExist($this->path);
         self::assertFileDoesNotExist('config/blacklist/dynamic.domains');
         self::assertSame([], glob('data/statsDB/'.TestMailbox::USER.'/*.json'));
         self::assertSame(['Marked elsewhere', 'Unseen'], TestMailbox::subjects('INBOX'));
@@ -123,7 +144,7 @@ final class CleanerTest extends TestCase
         TestMailbox::deliver('a@x.shop.co.uk', 'One');
         TestMailbox::deliver('b@a.b.shop.co.uk', 'Two');
         $this->runScan(18084, "0\n", '--interactive');
-        self::assertSame('*.shop.co.uk', trim(file_get_contents('config/blacklist/dynamic.domains')));
+        self::assertSame('shop.co.uk', SqliteStore::read($this->path)->query("SELECT value FROM rules WHERE scope='wildcard'")->fetchColumn());
         self::assertSame([], TestMailbox::subjects('INBOX'));
         self::assertEqualsCanonicalizing(['One', 'Two'], TestMailbox::subjects('Spam'));
     }
@@ -153,7 +174,7 @@ final class CleanerTest extends TestCase
             $this->waitForSleep($worker);
             self::assertStringContainsString('Scan failed', $worker->getOutput());
             self::assertSame(['Preserve me'], TestMailbox::subjects('INBOX'));
-            self::assertSame([], glob('data/statsDB/'.TestMailbox::USER.'/*.json'));
+            self::assertSame(0, SqliteStore::read($this->path)->query('SELECT COUNT(*) FROM statistics')->fetchColumn());
             self::assertSame('retrying', json_decode(file_get_contents('data/status.json'))->status);
         } finally {
             $worker->stop();
@@ -210,7 +231,7 @@ final class CleanerTest extends TestCase
             $updated = json_decode(file_get_contents($url.'backend/status/'), true, flags: JSON_THROW_ON_ERROR);
             self::assertGreaterThan($status['timestamp'], $updated['timestamp']);
             self::assertSame($status['nextScan'], $updated['nextScan']);
-            $db = Factory::create(TestMailbox::USER);
+            $db = new Database(SqliteStore::open($this->path), $status['accounts'][0]['id']);
             $db->incrementValue('mails_blacklisted', new DateTimeImmutable('2024-02-29'), 7);
             $year = json_decode(file_get_contents($url.'backend/stats/year/?year=2024'), true, flags: JSON_THROW_ON_ERROR);
             self::assertSame(7, $year['mails_blacklisted'][1]);

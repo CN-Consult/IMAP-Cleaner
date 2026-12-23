@@ -16,3 +16,6 @@
 
 /.php-cs-fixer.cache
 /.phpunit.cache/
+
+*.sqlite
+*.sqlite-*

@@ -22,4 +22,8 @@ $application->add(new \ImapCleaner\Commands\ListMailBoxesCommand());
 $application->add(new \ImapCleaner\Commands\CleanupMailboxCommand());
 $application->add(new \ImapCleaner\Commands\ContinuousCleanerCommand());
 
+foreach (["import", "export", "backup", "restore"] as $operation) {
+    $application->add(new \ImapCleaner\Commands\StorageCommand($operation));
+}
+
 $application->run();

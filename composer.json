@@ -19,6 +19,7 @@
     "symfony/process": "^7.4",
     "sabre/vobject": "^4.5",
     "ext-imap": "*",
+    "ext-pdo_sqlite": "*",
     "ext-mailparse": "*",
     "ext-json": "*",
     "almasaeed2010/adminlte": "~3.2",

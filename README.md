@@ -23,8 +23,9 @@ The tests reset only the synthetic account in `tests/fixtures/account.ini`.
 They exercise the CLI, rule files, vCards, IMAP moves and the HTTP dashboard.
 
 For manual testing, build and start the current working tree, including
-uncommitted edits. The command replaces the demo container and resets the
-synthetic messages. Visit [the dashboard](http://127.0.0.1:8080) and check
+uncommitted edits. Compose replaces the container and preserves the synthetic
+mailbox, rules and database in its named `cleaner-demo` volume. The first
+start populates it with four messages. Visit [the dashboard](http://127.0.0.1:8080) and check
 the version badge against the CLI.
 
 ```sh
@@ -32,7 +33,8 @@ docker compose up -d --build --force-recreate dev
 docker compose exec dev php imap-cleaner.php --version
 ```
 
-Stop the demo with `docker compose down`. A previously started one-off
+Stop the demo with `docker compose down`. Only use `docker compose down -v`
+if you intend to delete the demo volume and all its data. A previously started one-off
 `docker compose run --service-ports` container must be stopped separately
 if it still occupies port 8080.
 
@@ -68,16 +70,49 @@ and moves the message when required. An unmatched sender without a choice
 goes to review. `spam:once` moves only that message. Dry runs skip all writes
 to rules, mail and counters.
 
-`Storage/FileRuleRepository` reads the existing `.list`, `.domains` and
-`.vcf` files on each scan. Manual choices append to `dynamic.list` or
-`dynamic.domains` and take effect immediately. The repository interface
-allows replacing file storage without changing the classifier.
+## SQLite storage and migration
+
+The first writable scan imports each account's `.list`, `.domains` and
+`.vcf` files and the monthly JSON files under `data/statsDB/<email>/`.
+The account key consists of server, port and email address. Credentials
+remain in the INI file. Create the three list directories before importing.
+A failed import rolls back the transaction. Invalid individual rules are
+skipped. A dry run uses existing SQLite rules or reads legacy lists if the
+account is new. It still updates `data/status.json`.
+
+Each scan reloads rules from SQLite. Interactive choices are saved there
+immediately. The original source files stay unchanged. After editing a
+source file, run the import command explicitly. It merges rules, retains
+their origins and replaces the imported totals for each supplied month.
+Removing a line from a file does not delete a stored rule. Daily counts
+take precedence over legacy monthly sums. Worker counts are separate.
+Messages are identified by account, folder, UIDVALIDITY and UID. Repeated
+scans of the same unread message with the same verdict count only once.
+
+The default database is `data/cleaner.sqlite`. Set `IMAP_CLEANER_DB` to
+choose a different file. Relative paths resolve from the project root.
+Run these commands from the project root with PHP 8.5 and PDO SQLite.
+
+```sh
+php imap-cleaner.php storage:import -c config/config.ini
+php imap-cleaner.php storage:export -c config/config.ini data/export
+php imap-cleaner.php storage:backup data/backup.sqlite
+IMAP_CLEANER_DB=data/restored.sqlite php imap-cleaner.php storage:restore data/backup.sqlite
+```
+
+Export writes the selected account's rules as lists and domains into a new
+directory. Backup takes a consistent SQLite snapshot of all accounts,
+including statistics and recorded events. Protect these files as private
+mailbox data. Backup and restore require a new filename in an existing
+directory. Stop the worker before switching databases. To use the restored
+copy, start the worker with `IMAP_CLEANER_DB=data/restored.sqlite` and the
+same external INI file. Keep the original until the restored data is verified.
 
 Run the server-independent tests from a built development image without
 starting the Dovecot entrypoint.
 
 ```sh
-docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.php tests/RulesTest.php tests/StabilityTest.php tests/MailboxScannerTest.php
+docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.php tests/RulesTest.php tests/StabilityTest.php tests/MailboxScannerTest.php tests/PersistenceTest.php
 ```
 
 ## CLI commands

@@ -8,7 +8,10 @@ use ImapCleaner\Imap\ImapServer;
 use ImapCleaner\Storage\FileRuleRepository;
 use ImapCleaner\Worker\MailboxScanner;
 use ImapCleaner\Commands\ContinuousCleaner\WorkerQuestionHelper;
-use ImapCleaner\Statistics\Factory;
+use ImapCleaner\Statistics\Database;
+use ImapCleaner\Storage\AccountRepository;
+use ImapCleaner\Storage\SqliteRuleRepository;
+use ImapCleaner\Storage\SqliteStore;
 use ImapCleaner\Worker\StatusTracker;
 use ImapCleaner\Commands\ContinuousCleaner\Webserver;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionException;
@@ -36,23 +39,36 @@ class ContinuousCleanerCommand extends BaseImapCommand
 
     public function execute(InputInterface $_input, OutputInterface $_output): int
     {
-        $statusTracker = new StatusTracker("data/status.json");
         $config = AccountConfiguration::createFromConfig($this->loadConfig($_input));
+        $dry = $_input->getOption('dryMode');
+        $db = $dry
+            ? (is_file(SqliteStore::path()) ? SqliteStore::read() : SqliteStore::open(':memory:'))
+            : SqliteStore::open();
+        $accounts = new AccountRepository($db);
+        $id = $dry ? $accounts->lookup($config) : $accounts->initialize($config);
+        $rules = $id === null
+            ? new FileRuleRepository($config->whitelistDirectory, $config->graylistDirectory, $config->blacklistDirectory)
+            : new SqliteRuleRepository($db, $id);
+        $data = dirname(__DIR__, 2).'/data';
+        if (!is_dir($data) && !mkdir($data, 0700, true)) {
+            throw new \RuntimeException('Cannot create status directory');
+        }
+        $statusTracker = new StatusTracker($data.'/status.json');
         $prompt = $_input->getOption('interactive')
             ? new ConsoleDecisionPrompt(new WorkerQuestionHelper($statusTracker), $_input, $_output)
             : null;
         $scanner = new MailboxScanner(
             $config,
             new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password),
-            new FileRuleRepository($config->whitelistDirectory, $config->graylistDirectory, $config->blacklistDirectory),
-            Factory::create($config->emailAddress),
+            $rules,
+            new Database($db, $id ?? 0),
             $statusTracker,
             static fn (string $line) => $_output->writeln($line, OutputInterface::OUTPUT_RAW),
             $prompt ? $prompt(...) : null,
             $_input->getOption('dryMode')
         );
 
-        $statusTracker->setAccounts([$config]);
+        $statusTracker->setAccounts([$config], $id);
         $webServer = new Webserver($_input->getOption("webServerPort"), $_output);
         $webServer->start();
         $retry = 2;

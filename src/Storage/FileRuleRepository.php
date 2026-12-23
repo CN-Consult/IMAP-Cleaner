@@ -22,6 +22,14 @@ final class FileRuleRepository implements RuleRepository
 
     public function all(): iterable
     {
+        foreach ($this->entries() as [$rule]) {
+            yield $rule;
+        }
+    }
+
+    /** @return iterable<array{Rule,string,string}> */
+    public function entries(): iterable
+    {
         $lines = new ListReader();
         $contacts = new VcfReader();
         foreach ($this->directories as $color => $directory) {
@@ -49,13 +57,20 @@ final class FileRuleRepository implements RuleRepository
                             if (!str_starts_with($entry, '@') && !str_starts_with($entry, '*')) {
                                 continue;
                             }
-                            yield Rule::domain($verdict, $entry);
+                            $rule = Rule::domain($verdict, $entry);
                         } else {
-                            yield Rule::sender($verdict, new MailAddress($entry));
+                            $rule = Rule::sender($verdict, new MailAddress($entry));
                         }
                     } catch (\InvalidArgumentException) {
                         error_log('Ignoring invalid or overly broad rule in '.basename($file));
+                        continue;
                     }
+                    $kind = match (true) {
+                        $extension === 'vcf' => 'vcf',
+                        in_array(basename($file), ['dynamic.list', 'dynamic.domains'], true) => 'dynamic',
+                        default => 'manual',
+                    };
+                    yield [$rule, $extension === 'domains' ? '' : (string) $name, $kind.':'.basename($file)];
                 }
             }
         }

@@ -7,4 +7,9 @@ services:
       dockerfile: dev.Dockerfile
     ports:
       - "127.0.0.1:8080:8080"
-    command: ["sh", "-ec", "php tests/seed.php && exec php imap-cleaner.php mailbox:continuousCleaner --config tests/fixtures/account.ini"]
+    volumes:
+      - cleaner-demo:/state
+    command: ["demo"]
+
+volumes:
+  cleaner-demo:

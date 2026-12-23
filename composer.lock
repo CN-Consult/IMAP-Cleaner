@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a5a5023c4dd62ca3671964324255aca1",
+    "content-hash": "b924a7cdccc9b80e00b1ac5df5afb1a0",
     "packages": [
         {
             "name": "almasaeed2010/adminlte",
@@ -5392,6 +5392,7 @@
     "platform": {
         "php": "^8.5",
         "ext-imap": "*",
+        "ext-pdo_sqlite": "*",
         "ext-mailparse": "*",
         "ext-json": "*"
     },

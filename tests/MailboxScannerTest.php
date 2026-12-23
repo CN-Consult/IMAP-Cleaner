@@ -38,7 +38,7 @@ final class MailboxScannerTest extends TestCase
         $server = $this->createMock(MailServer::class);
         $server->expects($this->exactly(3))->method('open')->with('INBOX', false)->willReturn($original, $original, $replacement);
         $stats = $this->createMock(Database::class);
-        $stats->expects($this->exactly(4))->method('incrementValue');
+        $stats->expects($this->exactly(2))->method('record');
         $scanner = new MailboxScanner(
             $config,
             $server,

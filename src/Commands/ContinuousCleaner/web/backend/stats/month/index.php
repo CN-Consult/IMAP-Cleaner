@@ -1,7 +1,6 @@
 <?php
 
-$accountEmail = require(__DIR__."/../../init.php");
-
+$statsDB = require(__DIR__."/../../init.php");
 
 //month is in format 2023-10 for october 2023
 if (!isset($_GET["month"])) {
@@ -10,7 +9,6 @@ if (!isset($_GET["month"])) {
 $month = $_GET["month"];
 
 
-$statsDB = \ImapCleaner\Statistics\Factory::create($accountEmail);
 
 $endDate = new DateTime();
 $startDate = DateTime::createFromFormat("Y-m-d", "$month-01");
@@ -23,7 +21,6 @@ $endDate->add(new DateInterval('P1D'));
 $interval = new DateInterval('P1D');
 $dateRange = new DatePeriod(DateTimeImmutable::createFromMutable($startDate), $interval, $endDate);
 
-
 $frontendData = [
     "labels" => [],
     "mails_blacklisted" => [],
@@ -31,7 +28,6 @@ $frontendData = [
     "mails_unknown" => [],
     "mails_whitelisted" => []
 ];
-
 
 foreach ($dateRange as $date) {
     $dayValues = $statsDB->getValuesOfDay($date);

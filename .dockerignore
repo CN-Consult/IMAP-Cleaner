@@ -12,3 +12,6 @@ dev.Dockerfile
 dev-test.sh
 src/Commands/ContinuousCleaner/web/starter.html
 src/Commands/ContinuousCleaner/web/adminlte/
+
+**/*.sqlite
+**/*.sqlite-*

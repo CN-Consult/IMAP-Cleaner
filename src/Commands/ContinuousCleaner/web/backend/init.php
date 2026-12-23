@@ -11,4 +11,6 @@ if (!$accountEmail) {
     exit;
 }
 
-return $accountEmail;
+$id = $status->accounts[0]->id ?? null;
+$store = $id === null ? \ImapCleaner\Storage\SqliteStore::open(':memory:') : \ImapCleaner\Storage\SqliteStore::read();
+return new \ImapCleaner\Statistics\Database($store, $id ?? 0);

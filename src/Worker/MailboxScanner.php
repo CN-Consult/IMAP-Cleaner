@@ -58,6 +58,9 @@ final class MailboxScanner
     private function processUnread(ImapClient $client, DecisionService $decisions): void
     {
         $this->status->updateStatus('processing');
+        if (!$this->dryRun && !$client->uidValidity) {
+            throw new \RuntimeException('Missing UIDVALIDITY');
+        }
         $uids = $client->unreadUids();
         if (!$client->uidValidity || $client->uidValidity !== $this->uidValidity) {
             $this->allowed = [];
@@ -89,24 +92,14 @@ final class MailboxScanner
             $target = $decisions->target($verdict);
             ($this->log)(($this->dryRun ? 'Dry run: ' : '')."UID $uid: $verdict->value".($target === null ? '' : " -> $target"));
             if (!$this->dryRun) {
-                $this->record($uid, $message, $verdict);
+                $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target);
+                if ($verdict === Verdict::Allow && $message) {
+                    $this->allowed[$uid] = $message->sender;
+                }
             }
             if ($target !== null && ++$handled >= 200) {
                 break;
             }
         }
-    }
-
-    private function record(int $uid, ?Message $message, Verdict $verdict): void
-    {
-        $identifier = null;
-        if ($verdict === Verdict::Allow && $message) {
-            $this->allowed[$uid] = $message->sender;
-            $identifier = $message->uniqueIdentifier();
-        }
-        $date = $message?->date ?? new \DateTimeImmutable();
-        $key = $verdict === Verdict::Review ? 'mails_unknown' : 'mails_'.$verdict->value.'listed';
-        $this->stats->incrementValue($key, $date, 1, $identifier);
-        $this->stats->incrementValue('mails_processed', $date);
     }
 }
