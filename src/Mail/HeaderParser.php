@@ -50,7 +50,7 @@ final class HeaderParser
     private function date(string $date): \DateTimeImmutable
     {
         if ($date !== '' && !str_contains($date, "\0")) {
-            foreach ([DATE_RFC2822.'*', 'd M Y H:i:s O*'] as $format) {
+            foreach ([DATE_RFC2822, 'd M Y H:i:s O', DATE_RFC2822.'*', 'd M Y H:i:s O*'] as $format) {
                 $parsed = \DateTimeImmutable::createFromFormat($format, $date);
                 if ($parsed && !\DateTimeImmutable::getLastErrors()) {
                     return $parsed;

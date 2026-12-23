@@ -38,9 +38,9 @@ final class StorageCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         if ($this->operation === 'backup') {
-            SqliteStore::read()->snapshot($input->getArgument('path'));
+            SqliteStore::read(snapshot: true)->snapshot($input->getArgument('path'));
         } elseif ($this->operation === 'restore') {
-            SqliteStore::read($input->getArgument('path'))->snapshot(SqliteStore::path());
+            SqliteStore::read($input->getArgument('path'), snapshot: true)->snapshot(SqliteStore::path());
         } else {
             $path = $input->getOption('config');
             if (!$path || !is_readable($path)) {

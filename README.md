@@ -122,6 +122,54 @@ docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.p
   after confirmation. Messages already marked for deletion are excluded.
 - `mailbox:continuousCleaner` monitors unread messages.
 
+## Background reviews
+
+Use a **dedicated** quarantine folder for `probablySpamTargetFolder`. It must
+exist and be distinct from the inbox, spam and graylist folders. On each
+writable scan the worker synchronizes **all undeleted mail** in this folder,
+including previously received and read messages. Existing rules can move
+these messages immediately. Start with a separate empty folder if you want
+to keep old mail untouched. Review metadata includes sender, subject and
+date. No body is stored.
+
+Try the queue against the running Docker demo from the project root.
+
+```sh
+docker compose exec dev php imap-cleaner.php review:list -c tests/fixtures/account.ini
+docker compose exec dev php imap-cleaner.php review:interactive -c tests/fixtures/account.ini
+docker compose exec dev php imap-cleaner.php review:process -c tests/fixtures/account.ini
+```
+
+The list reads the last saved state. Interactive choices queue actions in
+SQLite. A new rule applies to all matching open cases. Defer leaves the case
+open. One-time spam and release do not create a rule. One-time release marks
+the message read before moving it back so the unread scan skips it. If the
+move fails, the message may already be marked read. Allowlisting preserves
+the existing read flag. Unknown senders with malformed headers only offer
+one-time actions and deferral.
+
+The worker processes queued moves on the next scan. Run `review:process` to
+synchronize the folder and execute moves immediately, including when the
+worker is offline. Only one processor per database and account can run at
+a time. The worker retries failed or interrupted moves only if the original
+folder, UIDVALIDITY and undeleted UID still match. If the message is gone,
+the action is closed as missing. IMAP and SQLite cannot commit atomically,
+so this also covers a crash after a successful move. The queue discovers
+destination UIDs directly in quarantine after a restart.
+
+The default command still starts the dashboard. For independent processes
+use the same installation, data directory and database in two terminals.
+
+```sh
+php imap-cleaner.php mailbox:continuousCleaner -c config/config.ini --no-web
+php imap-cleaner.php dashboard:serve --port=8080
+```
+
+Run one worker per installation. With PHP PCNTL (included in the dev image)
+SIGINT and SIGTERM request shutdown between messages. The next writable
+start migrates older databases. Back up the database before upgrading.
+Keep the unauthenticated dashboard on a private interface.
+
 ## Continuous cleaner (experimental)
 
 The `mailbox:continuousCleaner` command monitors one account. It starts a local

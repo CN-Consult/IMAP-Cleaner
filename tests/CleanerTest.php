@@ -18,6 +18,9 @@ final class CleanerTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach (glob($this->path.'-reviews-*') as $lock) {
+            unlink($lock);
+        }
         if (is_file($this->path)) {
             unlink($this->path);
         }
@@ -25,7 +28,8 @@ final class CleanerTest extends TestCase
 
     private function command(string $name, string ...$arguments): Process
     {
-        $process = new Process([PHP_BINARY, 'imap-cleaner.php', "mailbox:$name",
+        $name = str_contains($name, ':') ? $name : "mailbox:$name";
+        $process = new Process([PHP_BINARY, 'imap-cleaner.php', $name,
             '--config', 'tests/fixtures/account.ini', ...$arguments]);
         $process->setEnv(['IMAP_CLEANER_DB' => $this->path]);
         $process->setTimeout(15);
@@ -242,6 +246,111 @@ final class CleanerTest extends TestCase
             self::assertSame([1, 1, 1, 1], $stats['today']);
         } finally {
             $worker->stop();
+        }
+    }
+
+    public function testReviewWildcardSurvivesRestartAndRunsOnlyOnce(): void
+    {
+        TestMailbox::reset();
+        TestMailbox::deliver('one@x.shop.co.uk', 'First');
+        TestMailbox::deliver('two@y.shop.co.uk', 'Second');
+        $this->runScan(18090, null, '--no-web');
+        self::assertSame('stopped', json_decode(file_get_contents('data/status.json'))->status);
+        $list = $this->command('review:list')->mustRun()->getOutput();
+        self::assertStringContainsString('First', $list);
+        self::assertStringContainsString('Second', $list);
+        self::assertStringContainsString('Open: 2', $list);
+        $result = $this->command('review:interactive')->setInput("0\n")->mustRun()->getOutput();
+        self::assertStringContainsString('Open: 0 / Queued: 2', $result);
+        $this->runScan(18090, null, '--no-web');
+        self::assertEqualsCanonicalizing(['First', 'Second'], TestMailbox::subjects('Spam'));
+        self::assertSame([], TestMailbox::subjects('Review'));
+        $db = SqliteStore::open($this->path);
+        // Model a crash after a successful MOVE, before the completion update.
+        $db->query("UPDATE actions SET state='running',outcome=NULL");
+        self::assertStringContainsString('Moved: 0', $this->command('review:process')->mustRun()->getOutput());
+        self::assertSame(2, $db->query("SELECT COUNT(*) FROM actions WHERE state='done' AND outcome='missing'")->fetchColumn());
+        self::assertCount(2, TestMailbox::subjects('Spam'));
+    }
+
+    public function testReleaseOnceAndDeferWithoutRule(): void
+    {
+        TestMailbox::reset();
+        TestMailbox::deliver('release@example.org', 'Release me');
+        $this->runScan(18090, null, '--no-web');
+        $output = $this->command('review:interactive')->setInput("8\n")->mustRun()->getOutput();
+        self::assertStringContainsString('Open: 1 / Queued: 0', $output);
+        $this->command('review:interactive')->setInput("7\n")->mustRun();
+        $this->command('review:process')->mustRun();
+        $this->runScan(18090, null, '--no-web');
+        self::assertSame(['Release me'], TestMailbox::subjects('INBOX'));
+        self::assertSame([], TestMailbox::subjects('Review'));
+        self::assertSame(0, SqliteStore::read($this->path)->query('SELECT COUNT(*) FROM rules')->fetchColumn());
+    }
+
+    public function testExternalChangeAndStaleValidityCannotMoveAnotherMail(): void
+    {
+        TestMailbox::reset();
+        TestMailbox::deliver('check@example.org', 'Original');
+        $this->runScan(18090, null, '--no-web');
+        $this->command('review:interactive')->setInput("6\n")->mustRun();
+        $db = SqliteStore::open($this->path);
+        $db->query("UPDATE messages SET uid_validity=uid_validity+1 WHERE folder='Review'");
+        $this->command('review:process')->mustRun();
+        self::assertSame(['Original'], TestMailbox::subjects('Review'));
+        self::assertSame([], TestMailbox::subjects('Spam'));
+        $imap = TestMailbox::connect('Review');
+        self::assertTrue(imap_delete($imap, '1'));
+        imap_close($imap);
+        $this->command('review:process')->mustRun();
+        self::assertStringContainsString('Open: 0', $this->command('review:list')->mustRun()->getOutput());
+        self::assertSame(['Original'], TestMailbox::subjects('Review'));
+    }
+
+    public function testActionRetryAndPermanentRelease(): void
+    {
+        TestMailbox::reset();
+        TestMailbox::deliver('blocked@example.org', 'Spam');
+        $this->runScan(18090, null, '--no-web');
+        $this->command('review:interactive')->setInput("6\n")->mustRun();
+        $imap = TestMailbox::connect();
+        $folder = '{localhost:993/imap/ssl}Spam';
+        self::assertTrue(imap_deletemailbox($imap, $folder));
+        self::assertNotSame(0, $this->command('review:process')->run());
+        self::assertSame('failed', SqliteStore::read($this->path)->query('SELECT state FROM actions')->fetchColumn());
+        self::assertTrue(imap_createmailbox($imap, $folder));
+        imap_close($imap);
+        $this->command('review:process')->mustRun();
+        self::assertSame(['Spam'], TestMailbox::subjects('Spam'));
+        TestMailbox::deliver('friend@example.org', 'Friend');
+        $this->runScan(18090, null, '--no-web');
+        $this->command('review:interactive')->setInput("5\n")->mustRun();
+        $this->command('review:process')->mustRun();
+        TestMailbox::deliver('friend@example.org', 'Friend again');
+        $this->runScan(18090, null, '--no-web');
+        self::assertSame(['Friend', 'Friend again'], TestMailbox::subjects('INBOX'));
+    }
+
+    public function testSeparateDashboardAndWorker(): void
+    {
+        TestMailbox::seed();
+        $worker = $this->command('continuousCleaner', '--no-web', '--webServerPort=18091');
+        $web = new Process([PHP_BINARY, 'imap-cleaner.php', 'dashboard:serve', '--port=18091']);
+        $web->setEnv(['IMAP_CLEANER_DB' => $this->path]);
+        $worker->start();
+        try {
+            $this->waitForSleep($worker);
+            self::assertStringNotContainsString('Starting webserver', $worker->getOutput());
+            $web->start();
+            self::assertTrue($web->waitUntil(static fn ($type, $buffer) => str_contains($buffer, 'Development Server')));
+            $url = 'http://127.0.0.1:18091/backend/status/';
+            self::assertSame('idle', json_decode(file_get_contents($url))->status);
+            $worker->stop();
+            self::assertSame('stopped', json_decode(file_get_contents($url))->status);
+            self::assertTrue($web->isRunning());
+        } finally {
+            $worker->stop();
+            $web->stop();
         }
     }
 }

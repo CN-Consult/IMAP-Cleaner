@@ -10,6 +10,11 @@ interface ImapClient
     /** @return list<int> Unseen, undeleted messages in ascending UID order. */
     public function unreadUids(): array;
 
+    /** @return list<int> All undeleted messages, including messages read elsewhere. */
+    public function activeUids(): array;
+
+    public function moveReviewed(int $uid, string $target, bool $markSeen): bool;
+
     public function readHeader(int $uid): string;
 
     public function moveOne(int $uid, string $target): void;

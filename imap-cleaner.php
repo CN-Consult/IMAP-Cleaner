@@ -26,4 +26,9 @@ foreach (["import", "export", "backup", "restore"] as $operation) {
     $application->add(new \ImapCleaner\Commands\StorageCommand($operation));
 }
 
+foreach (["list", "interactive", "process"] as $operation) {
+    $application->add(new \ImapCleaner\Commands\ReviewCommand($operation));
+}
+$application->add(new \ImapCleaner\Commands\DashboardCommand());
+
 $application->run();

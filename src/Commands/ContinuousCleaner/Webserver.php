@@ -54,7 +54,11 @@ class Webserver
         $this->webserverProcess = new Process(["php","-S", "0.0.0.0:$this->port"], __DIR__."/web/");
         $this->webserverProcess->start();
         $this->output->writeln(" Done");
-        $this->updateOutput();
+    }
+
+    public function stop(): void
+    {
+        $this->webserverProcess?->stop();
     }
 
     public function updateOutput()

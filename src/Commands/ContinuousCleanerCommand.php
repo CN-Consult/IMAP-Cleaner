@@ -7,6 +7,8 @@ use ImapCleaner\Commands\ContinuousCleaner\ConsoleDecisionPrompt;
 use ImapCleaner\Imap\ImapServer;
 use ImapCleaner\Storage\FileRuleRepository;
 use ImapCleaner\Worker\MailboxScanner;
+use ImapCleaner\Worker\ReviewProcessor;
+use ImapCleaner\Worker\Shutdown;
 use ImapCleaner\Commands\ContinuousCleaner\WorkerQuestionHelper;
 use ImapCleaner\Statistics\Database;
 use ImapCleaner\Storage\AccountRepository;
@@ -24,8 +26,9 @@ class ContinuousCleanerCommand extends BaseImapCommand
 {
     public function configure(): void
     {
-        $this->setDescription("Continuously keeps the inbox clean of unwanted mails by moving mails fom unknown senders to a specified mailbox.\nNote: This uses the config file and also supports all options for multiple accounts configured through separate ini-sections.");
+        $this->setDescription('Scan one account and process quarantine reviews continuously');
         parent::configure();
+        $this->addOption("no-web", null, InputOption::VALUE_NONE, "Run the worker without the dashboard");
         $this->addOption("webServerPort", null, InputOption::VALUE_REQUIRED, "The port of the webserver", 8080);
         $this->addOption("accountName", null, InputOption::VALUE_REQUIRED, "The name of the account for the webinterface.");
         $this->addOption("whitelistDirectory", "w", InputOption::VALUE_REQUIRED, "The directory where to load whitelist email addresses from. Supported formats are .vcf-files and simple line-delimited files with a .list ending.");
@@ -54,27 +57,35 @@ class ContinuousCleanerCommand extends BaseImapCommand
             throw new \RuntimeException('Cannot create status directory');
         }
         $statusTracker = new StatusTracker($data.'/status.json');
+        $shutdown = new Shutdown();
         $prompt = $_input->getOption('interactive')
-            ? new ConsoleDecisionPrompt(new WorkerQuestionHelper($statusTracker), $_input, $_output)
+            ? new ConsoleDecisionPrompt(new WorkerQuestionHelper($statusTracker, $shutdown), $_input, $_output)
             : null;
+        $server = new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password);
+        $processor = $dry ? null : new ReviewProcessor($db, $id, $config, $server, $statusTracker, $shutdown);
         $scanner = new MailboxScanner(
             $config,
-            new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password),
+            $server,
             $rules,
             new Database($db, $id ?? 0),
             $statusTracker,
             static fn (string $line) => $_output->writeln($line, OutputInterface::OUTPUT_RAW),
             $prompt ? $prompt(...) : null,
-            $_input->getOption('dryMode')
+            $dry,
+            $shutdown
         );
 
         $statusTracker->setAccounts([$config], $id);
-        $webServer = new Webserver($_input->getOption("webServerPort"), $_output);
-        $webServer->start();
+        $webServer = $_input->getOption('no-web') ? null : new Webserver($_input->getOption("webServerPort"), $_output);
+        $webServer?->start();
         $retry = 2;
-        for (;;) {
+        while (!$shutdown->requested) {
             try {
                 $scanner->scan();
+                if ($processor && !$shutdown->requested) {
+                    $statusTracker->updateStatus('processing reviews');
+                    $processor->process();
+                }
                 $retry = 2;
                 $wait = 20;
                 $statusTracker->schedule($wait, 'idle');
@@ -86,12 +97,18 @@ class ContinuousCleanerCommand extends BaseImapCommand
                 $statusTracker->schedule($wait, $e instanceof ImapConnectionException ? 'reconnecting' : 'retrying');
                 $_output->writeln("Scan failed: ".$e->getMessage().". Retrying in $wait seconds.", OutputInterface::OUTPUT_RAW);
             }
+            if ($shutdown->requested) {
+                break;
+            }
             $_output->writeln("Sleeping $wait seconds before continuing.");
-            for ($second = 0; $second < $wait; $second++) {
-                $webServer->updateOutput();
+            for ($second = 0; $second < $wait && !$shutdown->requested; $second++) {
+                $webServer?->updateOutput();
                 sleep(1);
                 $statusTracker->heartbeat();
             }
         }
+        $webServer?->stop();
+        $statusTracker->updateStatus('stopped');
+        return self::SUCCESS;
     }
 }

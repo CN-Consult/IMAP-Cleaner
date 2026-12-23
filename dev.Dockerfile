@@ -22,6 +22,7 @@ RUN set -eu; for package in imap-1.0.3 mailparse-3.2.3; do \
 RUN curl -fsSL https://getcomposer.org/download/2.11.4/composer.phar -o /usr/local/bin/composer \
  && echo '564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de  /usr/local/bin/composer' | sha256sum -c - \
  && chmod +x /usr/local/bin/composer
+RUN docker-php-ext-install pcntl
 WORKDIR /app
 COPY composer.json composer.lock ./
 RUN composer validate --strict && composer install --no-interaction --no-progress --prefer-dist

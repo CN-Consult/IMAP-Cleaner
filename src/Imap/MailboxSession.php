@@ -44,6 +44,11 @@ final class MailboxSession extends ImapConnection implements ImapClient
         return $this->findUids(['UNSEEN', 'UNDELETED']);
     }
 
+    public function activeUids(): array
+    {
+        return $this->findUids(['UNDELETED']);
+    }
+
     public function before(string $date): array
     {
         return $this->findUids(['UNDELETED', 'BEFORE', $date]);
@@ -80,17 +85,41 @@ final class MailboxSession extends ImapConnection implements ImapClient
 
     public function moveOne(int $uid, string $target): void
     {
+        if (!$this->moveChecked($uid, $target, true, false)) {
+            throw new RuntimeException("UID $uid changed before move.");
+        }
+    }
+
+    public function moveReviewed(int $uid, string $target, bool $markSeen): bool
+    {
+        return $this->moveChecked($uid, $target, false, $markSeen);
+    }
+
+    private function moveChecked(int $uid, string $target, bool $unreadOnly, bool $markSeen): bool
+    {
         $this->requireExtension('MOVE');
         if ($target === '' || strcasecmp($target, $this->folder) === 0) {
             throw new RuntimeException('Invalid move destination.');
         }
-        if (!$this->findUids(['UID', (string) $uid, 'UNDELETED', 'UNSEEN'])) {
-            throw new RuntimeException("UID $uid changed before move.");
+        $criteria = ['UID', (string) $uid, 'UNDELETED'];
+        if ($unreadOnly) {
+            $criteria[] = 'UNSEEN';
+        }
+        if (!$this->findUids($criteria)) {
+            return false;
+        }
+        if ($markSeen) {
+            // A one-time release must not re-enter quarantine on the next unread scan.
+            $this->store('\\Seen', $uid);
+            if (!$this->findUids([...$criteria, 'SEEN'])) {
+                throw new RuntimeException("Unable to mark UID $uid as read");
+            }
         }
         $this->move($target, $uid);
         if ($this->findUids(['UID', (string) $uid])) {
             throw new RuntimeException("UID $uid still in source after MOVE.");
         }
+        return true;
     }
 
     public function deleteBatch(array $uids): void

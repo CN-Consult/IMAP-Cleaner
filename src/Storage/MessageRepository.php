@@ -16,9 +16,9 @@ final readonly class MessageRepository
     {
         $key = [$this->account, $folder, $validity, $uid];
         $this->db->query(
-            'INSERT INTO messages(account_id,folder,uid_validity,uid,sender,received_at)
-             VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING',
-            [...$key, $mail?->sender->value, ($mail?->date ?? new \DateTimeImmutable())->format(DATE_ATOM)]
+            'INSERT INTO messages(account_id,folder,uid_validity,uid,sender,received_at,subject,display_name)
+             VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
+            [...$key, $mail?->sender->value, ($mail?->date ?? new \DateTimeImmutable())->format(DATE_ATOM), $mail?->subject ?? '', $mail?->displayName ?? '']
         );
         return (int) $this->db->query(
             'SELECT id FROM messages WHERE account_id=? AND folder=? AND uid_validity=? AND uid=?',

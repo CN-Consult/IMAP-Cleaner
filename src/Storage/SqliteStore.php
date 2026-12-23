@@ -9,7 +9,7 @@ use RuntimeException;
 final class SqliteStore
 {
     private const APPLICATION_ID = 0x494D4150;
-    private const VERSION = 1;
+    private const VERSION = 2;
 
     private function __construct(private Sqlite $pdo)
     {
@@ -58,11 +58,12 @@ final class SqliteStore
         return $version;
     }
 
-    public static function read(?string $path = null): self
+    public static function read(?string $path = null, bool $snapshot = false): self
     {
         $path ??= self::path();
         $db = new self(new Sqlite('sqlite:'.$path, null, null, [Sqlite::ATTR_OPEN_FLAGS => Sqlite::OPEN_READONLY]));
-        if ($db->version() !== self::VERSION) {
+        $version = $db->version();
+        if (!$version || (!$snapshot && $version !== self::VERSION)) {
             throw new RuntimeException('Run storage:import to initialize or upgrade the database');
         }
         return $db;
@@ -104,7 +105,7 @@ final class SqliteStore
         }
         try {
             $this->query('VACUUM INTO ?', [$temp]);
-            $copy = self::read($temp);
+            $copy = self::read($temp, snapshot: true);
             if ($copy->query('PRAGMA integrity_check')->fetchColumn() !== 'ok' || !link($temp, $destination)) {
                 throw new RuntimeException('Cannot publish snapshot');
             }

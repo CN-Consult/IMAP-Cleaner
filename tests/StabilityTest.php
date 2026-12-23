@@ -22,6 +22,12 @@ final class StabilityTest extends TestCase
         Rule::domain(Verdict::Spam, '*.CO.UK');
     }
 
+    public function testQuarantineKeepsOriginalDateWithoutTrailingComment(): void
+    {
+        $mail = (new HeaderParser())->parse("From: one@example.org\r\nDate: Wed, 23 Dec 2020 10:11:12 +0000\r\n");
+        self::assertSame('2020-12-23T10:11:12+00:00', $mail->date->format(DATE_ATOM));
+    }
+
     public function testFoldedMixedCaseHeadersAndBadDate(): void
     {
         $mail = (new HeaderParser())->parse("fRoM: Example\r\n <Name@Example.COM>\r\ndate: nonsense\r\n");

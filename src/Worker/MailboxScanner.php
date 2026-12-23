@@ -32,7 +32,8 @@ final class MailboxScanner
         private StatusTracker $status,
         private Closure $log,
         private ?Closure $prompt,
-        private bool $dryRun
+        private bool $dryRun,
+        private ?Shutdown $shutdown = null
     ) {
     }
 
@@ -70,6 +71,9 @@ final class MailboxScanner
         $parser = new HeaderParser();
         $handled = 0;
         foreach (array_reverse($uids) as $uid) {
+            if ($this->shutdown?->requested) {
+                break;
+            }
             $this->status->heartbeat();
             if (isset($this->allowed[$uid]) && $decisions->classify($this->allowed[$uid]) === Verdict::Allow) {
                 continue;

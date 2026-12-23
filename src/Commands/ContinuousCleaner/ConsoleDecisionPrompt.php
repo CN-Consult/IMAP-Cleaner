@@ -19,19 +19,34 @@ final readonly class ConsoleDecisionPrompt
 
     public function __invoke(Message $message): string
     {
+        return $this->ask($message, null);
+    }
+
+    public function review(?Message $message, int $id): string
+    {
+        return $this->ask($message, $id);
+    }
+
+    private function ask(?Message $message, ?int $id): string
+    {
         $labels = [];
-        foreach (Decision::options($message->sender) as $id => $decision) {
+        foreach ($message ? Decision::options($message->sender) : [] as $key => $decision) {
             $rule = $decision->newRule;
             $prefix = ucfirst($decision->verdict->value).'list';
-            $labels[$id] = match ($rule?->scope) {
+            $labels[$key] = match ($rule?->scope) {
                 RuleScope::Wildcard => "$prefix wildcard domain *.$rule->value",
                 RuleScope::Domain => "$prefix domain $rule->value",
                 RuleScope::Sender => "$prefix sender",
                 null => 'Move to Spam folder',
             };
         }
-        $subject = OutputFormatter::escape($message->subject);
-        $sender = OutputFormatter::escape($message->printableFrom());
+        if ($id !== null) {
+            $labels['spam:once'] = 'Move to Spam folder';
+            $labels['allow:once'] = 'Release once to inbox (mark as read)';
+            $labels['later'] = 'Decide later';
+        }
+        $subject = OutputFormatter::escape($message?->subject ?? "Review #$id");
+        $sender = OutputFormatter::escape($message?->printableFrom() ?? '[unknown sender]');
         $question = new ChoiceQuestion("How should I handle Mail <fg=blue>$subject</fg=blue> from $sender?", array_values($labels));
         $answer = $this->helper->ask($this->input, $this->output, $question);
         return array_search($answer, $labels, true) ?: throw new \RuntimeException('No decision received');

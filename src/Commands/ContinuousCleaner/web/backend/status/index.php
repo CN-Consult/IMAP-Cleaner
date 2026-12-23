@@ -12,6 +12,7 @@ $status = json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR
 $now = time();
 $status['serverTime'] = $now;
 $status['health'] = match (true) {
+    $status['status'] === 'stopped' => 'not responding',
     $now - $status['timestamp'] > 10 => 'not responding',
     in_array($status['status'], ['reconnecting', 'retrying'], true) => 'warning',
     default => 'healthy',

@@ -141,4 +141,20 @@ final class PersistenceTest extends TestCase
         self::assertSame('*.shop.co.uk', trim(file_get_contents("$this->root/export/blacklist/dynamic.domains")));
         self::assertSame('ok@example.org=OK', trim(file_get_contents("$this->root/export/whitelist/dynamic.list")));
     }
+
+    public function testRestoreVersionOneAndMigrateOnlyTheCopy(): void
+    {
+        $path = "$this->root/old";
+        $pdo = new PDO('sqlite:'.$path);
+        $pdo->exec(file_get_contents(__DIR__.'/../resources/migrations/001_initial.sql'));
+        $pdo->exec('PRAGMA application_id = 0x494D4150; PRAGMA user_version = 1');
+        $pdo->exec("INSERT INTO accounts(server,port,email,name) VALUES('localhost',993,'cleaner@example.test','Old')");
+        $pdo = null;
+        $hash = hash_file('sha256', $path);
+        $this->cli('new', 'restore', $path)->mustRun();
+        $db = SqliteStore::open("$this->root/new");
+        self::assertSame(2, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame('Old', $db->query('SELECT name FROM accounts')->fetchColumn());
+        self::assertSame($hash, hash_file('sha256', $path));
+    }
 }
