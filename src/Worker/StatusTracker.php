@@ -33,8 +33,9 @@ class StatusTracker
      * @param AccountConfiguration[] $_accounts
      * @return void
      */
-    public function setAccounts(array $_accounts, ?int $accountId = null)
+    public function setAccounts(array $_accounts, ?int $accountId = null, bool $dryRun = false)
     {
+        $this->status->dryRun = $dryRun;
         $this->status->numAccounts = count($_accounts);
         foreach ($_accounts as $account) {
             $this->status->accounts[] = ['id' => $accountId, 'email' => $account->emailAddress, 'accountName' => $account->accountName];

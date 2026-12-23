@@ -59,6 +59,22 @@ final class MailboxSession extends ImapConnection implements ImapClient
         return array_map(static fn ($token) => (int) $token->value, $this->search($criteria)->tokensAfter(2));
     }
 
+    public function readPreview(int $uid): array
+    {
+        foreach ($this->fetch(['INTERNALDATE', 'BODY.PEEK[TEXT]<0.8192>'], $uid) as $response) {
+            $fields = $response->tokenAt(3);
+            if ($fields instanceof \DirectoryTree\ImapEngine\Connection\Responses\Data\ListData
+                && (int) $fields->lookup('UID')?->value === $uid) {
+                $date = \DateTimeImmutable::createFromFormat('j-M-Y H:i:s O', trim($fields->lookup('INTERNALDATE')?->value ?? ''));
+                return [
+                    'body' => (string) ($fields->lookup('<0>')?->value ?? ''),
+                    'receivedAt' => $date ? $date->format(DATE_ATOM) : null,
+                ];
+            }
+        }
+        throw new RuntimeException("Missing preview for UID $uid");
+    }
+
     public function readHeader(int $uid): string
     {
         foreach ($this->bodyHeader($uid, true) as $response) {

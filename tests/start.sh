@@ -16,6 +16,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
 update-ca-certificates >/dev/null 2>&1
 dovecot -c /app/tests/dovecot.conf
 export IMAP_CLEANER_FIXTURE=1
+export IMAP_CLEANER_WEB_PASSWORD="${IMAP_CLEANER_WEB_PASSWORD:-cleaner-demo}"
 if [ "$1" = demo ]; then
     if [ ! -f /state/.seeded ]; then
         php tests/seed.php

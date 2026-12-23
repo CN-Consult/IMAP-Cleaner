@@ -26,7 +26,7 @@ For manual testing, build and start the current working tree, including
 uncommitted edits. Compose replaces the container and preserves the synthetic
 mailbox, rules and database in its named `cleaner-demo` volume. The first
 start populates it with four messages. Visit [the dashboard](http://127.0.0.1:8080) and check
-the version badge against the CLI.
+the version badge against the CLI. The local demo password is `cleaner-demo`.
 
 ```sh
 docker compose up -d --build --force-recreate dev
@@ -122,6 +122,36 @@ docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.p
   after confirmation. Messages already marked for deletion are excluded.
 - `mailbox:continuousCleaner` monitors unread messages.
 
+## Review queue in the browser
+
+Open [Review queue](http://127.0.0.1:8080/#reviews) after starting the demo.
+Use the separate web password `cleaner-demo` for the local fixture only.
+To add four synthetic messages without resetting the running demo, run
+`docker compose exec dev php tests/add-reviews.php` and wait for the next scan.
+Two senders share a domain and a third shares the wildcard. Each invocation
+uses a new test domain so earlier demo rules do not consume the messages.
+
+For other installations set `IMAP_CLEANER_WEB_PASSWORD` in the environment
+of the process serving the dashboard. Use a unique random password distinct
+from your IMAP password. Without this setting the UI and API return 503.
+The worker can still run with `--no-web`. Keep the PHP development server
+private. Use HTTPS beyond localhost and set `IMAP_CLEANER_SECURE_COOKIE=1`
+when terminating TLS at a reverse proxy.
+
+The dashboard and APIs share a session. Sign out from the top bar. Group
+open cases by sender or exact domain and use the arrows to inspect each
+message. A one-time choice affects the displayed message. Later moves it
+to the end of the queue. For a permanent rule choose a scope, check its
+message count, select Allow, Graylist or Block, then apply. Wildcards are
+block-only, cover subdomains and exclude the base domain. Text previews
+are never rendered as HTML. No remote content from email is loaded.
+
+Decisions are saved immediately in SQLite. The worker performs the IMAP
+move on a subsequent scan. The queue refreshes every 15 seconds. If another
+client or the worker changes the queue before submission, the server rejects
+the stale choice. Check the refreshed list and choose again. In dry mode
+reviews are read-only.
+
 ## Background reviews
 
 Use a **dedicated** quarantine folder for `probablySpamTargetFolder`. It must
@@ -130,7 +160,12 @@ writable scan the worker synchronizes **all undeleted mail** in this folder,
 including previously received and read messages. Existing rules can move
 these messages immediately. Start with a separate empty folder if you want
 to keep old mail untouched. Review metadata includes sender, subject and
-date. No body is stored.
+date. Open reviews also store a bounded plain-text preview in SQLite. The
+worker fetches the first 8 KiB with IMAP PEEK, extracts up to 480 characters
+and clears the preview when closing the review. The date comes from IMAP
+INTERNALDATE when available. Previews can be empty for large MIME headers,
+attachments or unreadable messages. Protect the database and backups as
+private mail data.
 
 Try the queue against the running Docker demo from the project root.
 
@@ -168,12 +203,12 @@ php imap-cleaner.php dashboard:serve --port=8080
 Run one worker per installation. With PHP PCNTL (included in the dev image)
 SIGINT and SIGTERM request shutdown between messages. The next writable
 start migrates older databases. Back up the database before upgrading.
-Keep the unauthenticated dashboard on a private interface.
+Keep the dashboard on a private interface.
 
 ## Continuous cleaner (experimental)
 
 The `mailbox:continuousCleaner` command monitors one account. It starts a local
-dashboard on port 8080. The dashboard has no authentication. Keep it private.
+dashboard on port 8080. Configure the web password as described above.
 Start with `--dryMode` to examine unread messages without changing mail,
 learned rules or statistics. Runtime status is still written. A successful
 read-only scan does not verify write permission or destination folders.

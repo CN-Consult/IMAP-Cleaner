@@ -1,0 +1,60 @@
+<main class="content-wrapper reviews" style="display:none">
+    <div class="rq-heading">
+        <div>
+            <h1>Review queue</h1>
+            <div class="rq-sub" id="rq-stats">Loading messages…</div>
+        </div>
+        <button class="btn btn-light border" id="rq-refresh" aria-label="Refresh reviews"><i class="fas fa-sync-alt"></i></button>
+    </div>
+    <div id="rq-feedback" role="status" hidden></div>
+    <div class="rq-grid" id="rq-grid" hidden>
+        <section class="rq-panel rq-left" aria-label="Message groups">
+            <div class="rq-switch" role="group" aria-label="Group by">
+                <button data-group="sender" aria-pressed="true">Sender</button>
+                <button data-group="domain" aria-pressed="false">Domain</button>
+            </div>
+            <div id="rq-groups"></div>
+            <select id="rq-mobile" class="custom-select" aria-label="Select group"></select>
+        </section>
+        <section class="rq-panel rq-message" aria-label="Current message">
+            <div class="rq-head">
+                <div class="rq-avatar" aria-hidden="true"></div>
+                <div class="rq-identity"><strong id="rq-sender"></strong><div id="rq-date" class="rq-sub"></div></div>
+                <div class="rq-pages">
+                    <button id="rq-prev" aria-label="Previous message"><i class="fas fa-chevron-left"></i></button>
+                    <span id="rq-position"></span>
+                    <button id="rq-next" aria-label="Next message"><i class="fas fa-chevron-right"></i></button>
+                </div>
+            </div>
+            <h2 id="rq-subject"></h2>
+            <div class="rq-preview">
+                <div class="rq-label"><i class="fas fa-align-left mr-1"></i> Text preview</div>
+                <div id="rq-text" dir="auto"></div>
+            </div>
+            <div class="rq-once">
+                <button data-choice="allow:once" title="Return to inbox and mark as read"><i class="fas fa-inbox"></i> Release once</button>
+                <button data-choice="spam:once"><i class="fas fa-ban"></i> Spam once</button>
+                <button data-choice="later"><i class="far fa-clock"></i> Later</button>
+            </div>
+            <div class="rq-sub">One-time release marks this message as read.</div>
+            <div id="rq-rules">
+                <h3>Create a rule</h3>
+                <div id="rq-scopes"></div>
+                <div class="rq-verdicts">
+                    <button data-verdict="white"><i class="fas fa-check"></i> Allow</button>
+                    <button data-verdict="gray"><i class="fas fa-filter"></i> Graylist</button>
+                    <button data-verdict="black"><i class="fas fa-ban"></i> Block</button>
+                </div>
+                <div class="rq-apply">
+                    <span id="rq-impact" aria-live="polite"></span>
+                    <button type="button" class="btn btn-primary" id="rq-save" disabled>Apply rule</button>
+                </div>
+            </div>
+        </section>
+    </div>
+    <section id="rq-empty" class="rq-panel text-center p-5" hidden>
+        <i class="far fa-check-circle fa-3x text-success mb-3"></i>
+        <h2>All caught up</h2>
+        <p class="rq-sub">New messages will appear here after the next scan.</p>
+    </section>
+</main>

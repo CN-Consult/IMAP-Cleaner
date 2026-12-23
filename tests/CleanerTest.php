@@ -210,6 +210,34 @@ final class CleanerTest extends TestCase
         }
     }
 
+    private function login(string $url): string
+    {
+        $context = stream_context_create(['http' => [
+            'method' => 'POST', 'follow_location' => 0,
+            'header' => 'Content-Type: application/x-www-form-urlencoded',
+            'content' => http_build_query(['password' => getenv('IMAP_CLEANER_WEB_PASSWORD')]),
+        ]]);
+        file_get_contents($url, false, $context);
+        $headers = implode("\n", http_get_last_response_headers());
+        self::assertMatchesRegularExpression('/303 See Other/i', $headers);
+        self::assertSame(1, preg_match('/Set-Cookie: (cleaner_session=[^;]+)/i', $headers, $matches));
+        return $matches[1];
+    }
+
+    private function fetch(string $url, string $cookie, ?array $payload = null, string $token = '', int $expected = 200): string
+    {
+        $options = ['ignore_errors' => true, 'header' => ["Cookie: $cookie"]];
+        if ($payload !== null) {
+            $options['method'] = 'POST';
+            $options['header'][] = "X-CSRF-Token: $token";
+            $options['header'][] = 'Content-Type: application/json';
+            $options['content'] = json_encode($payload);
+        }
+        $text = file_get_contents($url, false, stream_context_create(['http' => $options]));
+        self::assertStringContainsString(" $expected ", http_get_last_response_headers()[0], substr($text, 0, 200));
+        return $text;
+    }
+
     public function testContinuousCleanerAndDashboard(): void
     {
         TestMailbox::seed();
@@ -225,24 +253,25 @@ final class CleanerTest extends TestCase
             self::assertSame(['Unknown'], TestMailbox::subjects('Review'));
 
             $url = 'http://127.0.0.1:18080/';
-            self::assertStringContainsString(TestMailbox::USER, file_get_contents($url));
-            $status = json_decode(file_get_contents($url.'backend/status/'), true, flags: JSON_THROW_ON_ERROR);
+            $cookie = $this->login($url);
+            self::assertStringContainsString(TestMailbox::USER, $this->fetch($url, $cookie));
+            $status = json_decode($this->fetch($url.'backend/status/', $cookie), true, flags: JSON_THROW_ON_ERROR);
             self::assertSame(TestMailbox::USER, $status['accounts'][0]['email']);
             self::assertSame('healthy', $status['health']);
             self::assertSame('idle', $status['status']);
             self::assertSame(20, $status['nextScan'] - $status['lastSuccessfulScan']);
             sleep(2);
-            $updated = json_decode(file_get_contents($url.'backend/status/'), true, flags: JSON_THROW_ON_ERROR);
+            $updated = json_decode($this->fetch($url.'backend/status/', $cookie), true, flags: JSON_THROW_ON_ERROR);
             self::assertGreaterThan($status['timestamp'], $updated['timestamp']);
             self::assertSame($status['nextScan'], $updated['nextScan']);
             $db = new Database(SqliteStore::open($this->path), $status['accounts'][0]['id']);
             $db->incrementValue('mails_blacklisted', new DateTimeImmutable('2024-02-29'), 7);
-            $year = json_decode(file_get_contents($url.'backend/stats/year/?year=2024'), true, flags: JSON_THROW_ON_ERROR);
+            $year = json_decode($this->fetch($url.'backend/stats/year/?year=2024', $cookie), true, flags: JSON_THROW_ON_ERROR);
             self::assertSame(7, $year['mails_blacklisted'][1]);
             foreach (['adminlte/css/adminlte.min.css', 'adminlte/js/adminlte.min.js', 'external/chart.min.js'] as $asset) {
-                self::assertNotEmpty(file_get_contents($url.$asset));
+                self::assertNotEmpty($this->fetch($url.$asset, $cookie));
             }
-            $stats = json_decode(file_get_contents($url.'backend/stats/overview/'), true, flags: JSON_THROW_ON_ERROR);
+            $stats = json_decode($this->fetch($url.'backend/stats/overview/', $cookie), true, flags: JSON_THROW_ON_ERROR);
             self::assertSame([1, 1, 1, 1], $stats['today']);
         } finally {
             $worker->stop();
@@ -343,14 +372,65 @@ final class CleanerTest extends TestCase
             self::assertStringNotContainsString('Starting webserver', $worker->getOutput());
             $web->start();
             self::assertTrue($web->waitUntil(static fn ($type, $buffer) => str_contains($buffer, 'Development Server')));
+            $cookie = $this->login('http://127.0.0.1:18091/');
             $url = 'http://127.0.0.1:18091/backend/status/';
-            self::assertSame('idle', json_decode(file_get_contents($url))->status);
+            self::assertSame('idle', json_decode($this->fetch($url, $cookie))->status);
             $worker->stop();
-            self::assertSame('stopped', json_decode(file_get_contents($url))->status);
+            self::assertSame('stopped', json_decode($this->fetch($url, $cookie))->status);
             self::assertTrue($web->isRunning());
         } finally {
             $worker->stop();
             $web->stop();
+        }
+    }
+
+    public function testProtectedReviewApi(): void
+    {
+        TestMailbox::reset();
+        TestMailbox::deliver('one@a.shop.co.uk', 'First');
+        TestMailbox::deliver('two@b.shop.co.uk', 'Second');
+        $worker = $this->command('continuousCleaner', '--webServerPort=18092');
+        $worker->start();
+        try {
+            $this->waitForSleep($worker);
+            $url = 'http://127.0.0.1:18092/';
+            $api = $url.'backend/reviews/';
+            foreach (['', 'backend/status/', 'backend/stats/overview/', 'backend/reviews/'] as $path) {
+                $this->fetch($url.$path, '', expected: 401);
+            }
+            $cookie = $this->login($url);
+            $html = $this->fetch($url, $cookie);
+            self::assertSame(1, preg_match('/name="csrf-token" content="([a-f0-9]+)"/', $html, $matches));
+            $token = $matches[1];
+            $queue = json_decode($this->fetch($api, $cookie), true);
+            self::assertCount(2, $queue['items']);
+            $id = $queue['items'][0]['id'];
+            $detail = json_decode($this->fetch($api.'?id='.$id, $cookie), true);
+            self::assertSame('Synthetic test message.', $detail['preview']);
+            self::assertSame(['*.shop.co.uk'], $detail['wildcards']);
+            $db = SqliteStore::read($this->path);
+            self::assertSame(2, $db->query('SELECT COUNT(received_at) FROM reviews')->fetchColumn());
+            $imap = TestMailbox::connect('Review');
+            self::assertSame([1, 2], imap_search($imap, 'UNSEEN'));
+            imap_close($imap);
+            $payload = ['revision' => $queue['revision'], 'id' => $id, 'choice' => 'later'];
+            $this->fetch($api, $cookie, $payload, '', 403);
+            $this->fetch($api, $cookie, $payload, $token);
+            $payload['choice'] = 'black:*.shop.co.uk';
+            $this->fetch($api, $cookie, $payload, $token, 409);
+            $updated = json_decode($this->fetch($api, $cookie), true);
+            self::assertSame($id, $updated['items'][1]['id']);
+            $payload['revision'] = $updated['revision'];
+            $this->fetch($api, $cookie, $payload, $token);
+            $this->fetch($api, $cookie, $payload, $token, 409);
+            $result = json_decode($this->fetch($api, $cookie), true);
+            self::assertSame([], $result['items']);
+            self::assertSame(2, $result['queued']);
+            self::assertSame(0, $db->query('SELECT COUNT(preview) FROM reviews')->fetchColumn());
+            self::assertSame('web', SqliteStore::read($this->path)->query('SELECT source FROM rule_sources')->fetchColumn());
+            self::assertCount(2, TestMailbox::subjects('Review'));
+        } finally {
+            $worker->stop();
         }
     }
 }

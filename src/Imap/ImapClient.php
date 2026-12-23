@@ -15,6 +15,9 @@ interface ImapClient
 
     public function moveReviewed(int $uid, string $target, bool $markSeen): bool;
 
+    /** @return array{body:string, receivedAt:?string} */
+    public function readPreview(int $uid): array;
+
     public function readHeader(int $uid): string;
 
     public function moveOne(int $uid, string $target): void;

@@ -17,27 +17,65 @@ final readonly class ReviewRepository
         $this->rules = new SqliteRuleRepository($db, $account);
     }
 
-    public function open(int $messageId): void
+    public function open(int $messageId, string $preview = '', ?string $receivedAt = null): void
     {
         $this->db->query(
-            'INSERT INTO reviews(message_id) SELECT id FROM messages WHERE id=? AND account_id=? ON CONFLICT DO NOTHING',
-            [$messageId, $this->account]
+            'INSERT INTO reviews(message_id,preview,received_at) SELECT id,?,? FROM messages WHERE id=? AND account_id=?
+             ON CONFLICT(message_id) DO UPDATE SET preview=excluded.preview,received_at=excluded.received_at WHERE reviews.preview IS NULL AND reviews.decision IS NULL',
+            [$preview, $receivedAt, $messageId, $this->account]
         );
+    }
+
+    public function countOpen(): int
+    {
+        return (int) $this->db->query(
+            'SELECT COUNT(*) FROM reviews r JOIN messages m ON m.id=r.message_id WHERE m.account_id=? AND r.decision IS NULL',
+            [$this->account]
+        )->fetchColumn();
     }
 
     public function pending(): array
     {
         return $this->db->query(
-            'SELECT r.id,m.folder,m.uid_validity,m.uid,m.sender,m.display_name,m.subject,m.received_at
+            'SELECT r.id,r.deferred_at,m.folder,m.uid_validity,m.uid,m.sender,m.display_name,m.subject,COALESCE(r.received_at,m.received_at) AS received_at
              FROM reviews r JOIN messages m ON m.id=r.message_id
-             WHERE m.account_id=? AND r.decision IS NULL ORDER BY r.id',
+             WHERE m.account_id=? AND r.decision IS NULL ORDER BY r.deferred_at,r.id',
             [$this->account]
         )->fetchAll();
     }
 
-    public function decide(int $reviewId, string $choice): void
+    public function detail(int $id): ?array
     {
-        $this->db->transaction(function () use ($reviewId, $choice) {
+        $row = $this->db->query(
+            'SELECT r.preview,m.sender FROM reviews r JOIN messages m ON m.id=r.message_id
+             WHERE r.id=? AND r.decision IS NULL AND m.account_id=?',
+            [$id, $this->account]
+        )->fetch();
+        if (!$row) {
+            return null;
+        }
+        $wildcards = [];
+        if ($row['sender']) {
+            foreach (Decision::options(new MailAddress($row['sender'])) as $key => $decision) {
+                if (str_starts_with($key, 'black:*.')) {
+                    $wildcards[] = substr($key, 6);
+                }
+            }
+        }
+        return ['preview' => $row['preview'], 'wildcards' => $wildcards];
+    }
+
+    public function revision(array $rows): string
+    {
+        return hash('sha256', serialize([$this->account, array_column($rows, 'deferred_at', 'id')]));
+    }
+
+    public function decide(int $reviewId, string $choice, ?string $revision = null): void
+    {
+        $this->db->transaction(function () use ($reviewId, $choice, $revision) {
+            if ($revision !== null && $this->revision($this->pending()) !== $revision) {
+                throw new LogicException('Review queue changed');
+            }
             $row = $this->db->query(
                 'SELECT m.sender,m.display_name FROM reviews r JOIN messages m ON m.id=r.message_id
                  WHERE r.id=? AND r.decision IS NULL AND m.account_id=?',
@@ -45,6 +83,10 @@ final readonly class ReviewRepository
             )->fetch();
             if (!$row) {
                 throw new LogicException('Review not open for this account');
+            }
+            if ($choice === 'later') {
+                $this->db->query('UPDATE reviews SET deferred_at=? WHERE id=?', [(new \DateTimeImmutable())->format('Y-m-d H:i:s.u'), $reviewId]);
+                return;
             }
             $decision = match ($choice) {
                 'allow:once' => Decision::once(Verdict::Allow),
@@ -56,7 +98,7 @@ final readonly class ReviewRepository
             }
             $this->close($reviewId, $choice);
             if ($decision->newRule) {
-                $this->rules->import($decision->newRule, $row['display_name'], 'cli');
+                $this->rules->import($decision->newRule, $row['display_name'], $revision === null ? 'cli' : 'web');
                 $this->applyRules();
             }
         });
@@ -64,7 +106,7 @@ final readonly class ReviewRepository
 
     private function close(int $id, string $choice): void
     {
-        $this->db->query('UPDATE reviews SET decision=?,decided_at=CURRENT_TIMESTAMP WHERE id=?', [$choice, $id]);
+        $this->db->query('UPDATE reviews SET preview=NULL,decision=?,decided_at=CURRENT_TIMESTAMP WHERE id=?', [$choice, $id]);
         if ($choice !== 'missing') {
             $this->db->query('INSERT INTO actions(review_id) VALUES(?)', [$id]);
         }

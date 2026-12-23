@@ -1,5 +1,7 @@
 <?php
 
+$csrf = require __DIR__.'/../access.php';
+
 use ImapCleaner\Version;
 
 require_once __DIR__.'/../../../../vendor/autoload.php';
@@ -15,10 +17,9 @@ scratch. This page gets rid of all links and provides the needed markup only.
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="<?= $csrf ?>">
     <title>Inbox Cleaner Dashboard</title>
 
-    <!-- Google Font: Source Sans Pro -->
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300,400,400i,700&display=fallback">
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="adminlte/plugins/fontawesome-free/css/all.min.css">
     <!-- Theme style -->
@@ -36,13 +37,19 @@ scratch. This page gets rid of all links and provides the needed markup only.
             <li class="nav-item">
                 <a class="nav-link" data-widget="pushmenu" href="#" role="button"><i class="fas fa-bars"></i></a>
             </li>
-            <li class="nav-item d-none d-sm-inline-block">
-                <a href="/" class="nav-link">Home</a>
+            <li class="nav-item">
+                <a href="#reviews" class="nav-link rq-link"><i class="fas fa-inbox mr-1"></i> Review queue <span class="badge badge-primary rq-count"></span></a>
             </li>
         </ul>
 
         <!-- Right navbar links -->
         <ul class="navbar-nav ml-auto">
+            <li class="nav-item">
+                <form method="post" action="/">
+                    <input type="hidden" name="csrf" value="<?= $csrf ?>">
+                    <button name="logout" value="1" class="btn nav-link">Sign out</button>
+                </form>
+            </li>
 
             <li class="nav-item">
                 <a class="nav-link" data-widget="fullscreen" href="#" role="button">
@@ -73,8 +80,14 @@ scratch. This page gets rid of all links and provides the needed markup only.
                             <i class="nav-icon fas fa-tachometer-alt"></i>
                             <p>
                                 Dashboard
-                                <span class="right badge badge-danger">New</span>
+
                             </p>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a id="reviewNav" href="#reviews" class="nav-link" data-nav-item="reviews">
+                            <i class="nav-icon fas fa-inbox"></i>
+                            <p>Review queue <span class="right badge badge-primary rq-count"></span></p>
                         </a>
                     </li>
                     <?php foreach ($status->accounts ?? [] as $account) : ?>
@@ -197,8 +210,8 @@ scratch. This page gets rid of all links and provides the needed markup only.
                             <div class="icon">
                                 <i class="fas fa-envelope"></i>
                             </div>
-                            <a href="#" class="small-box-footer">
-                                More info <i class="fas fa-arrow-circle-right"></i>
+                            <a href="#reviews" class="small-box-footer rq-link">
+                                Review messages <i class="fas fa-arrow-circle-right"></i>
                             </a>
                         </div>
                     </div>
@@ -210,6 +223,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
     </div>
     <!-- /.content-wrapper -->
 
+    <?php require __DIR__.'/../reviews.php'; ?>
     <div class="content-wrapper mailbox-overview">
         <!-- Content Header (Page header) -->
         <section class="content-header">
@@ -390,5 +404,6 @@ scratch. This page gets rid of all links and provides the needed markup only.
 <!-- AdminLTE App -->
 <script src="adminlte/js/adminlte.min.js"></script>
 <script src="dashboard.js?v=<?= hash_file('crc32b', __DIR__.'/dashboard.js') ?>"></script>
+<script src="reviews.js?v=<?= hash_file('crc32b', __DIR__.'/reviews.js') ?>"></script>
 </body>
 </html>

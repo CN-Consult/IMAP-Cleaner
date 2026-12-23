@@ -5,6 +5,7 @@ namespace ImapCleaner\Worker;
 use ImapCleaner\Imap\ImapClient;
 use ImapCleaner\Imap\MailServer;
 use ImapCleaner\Mail\HeaderParser;
+use ImapCleaner\Mail\TextPreview;
 use ImapCleaner\Mail\MailParseException;
 use ImapCleaner\Storage\MessageRepository;
 use ImapCleaner\Storage\ReviewRepository;
@@ -61,7 +62,7 @@ final readonly class ReviewProcessor
     {
         $known = $this->db->query(
             'SELECT m.uid FROM messages m JOIN reviews r ON r.message_id=m.id
-             WHERE m.account_id=? AND m.folder=? AND m.uid_validity=?',
+             WHERE m.account_id=? AND m.folder=? AND m.uid_validity=? AND (r.preview IS NOT NULL OR r.decision IS NOT NULL)',
             [$this->account, $folder, $validity]
         )->fetchAll(\PDO::FETCH_COLUMN);
         $messages = new MessageRepository($this->db, $this->account);
@@ -71,13 +72,17 @@ final readonly class ReviewProcessor
                 break;
             }
             $this->status?->heartbeat();
+            $header = $client->readHeader($uid);
+            $part = $client->readPreview($uid);
+            $preview = TextPreview::extract($header, $part['body']);
+            $receivedAt = $part['receivedAt'];
             try {
-                $mail = $parser->parse($client->readHeader($uid));
+                $mail = $parser->parse($header);
             } catch (MailParseException) {
                 $mail = null;
             }
-            $this->db->transaction(function () use ($messages, $folder, $validity, $uid, $mail) {
-                $this->reviews->open($messages->remember($folder, $validity, $uid, $mail));
+            $this->db->transaction(function () use ($messages, $folder, $validity, $uid, $mail, $preview, $receivedAt) {
+                $this->reviews->open($messages->remember($folder, $validity, $uid, $mail), $preview, $receivedAt);
             });
         }
     }

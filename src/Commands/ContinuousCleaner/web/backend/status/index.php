@@ -1,5 +1,7 @@
 <?php
 
+require __DIR__.'/../../../access.php';
+
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 $path = __DIR__.'/../../../../../../data/status.json';

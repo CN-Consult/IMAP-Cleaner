@@ -75,7 +75,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
             $shutdown
         );
 
-        $statusTracker->setAccounts([$config], $id);
+        $statusTracker->setAccounts([$config], $id, $dry);
         $webServer = $_input->getOption('no-web') ? null : new Webserver($_input->getOption("webServerPort"), $_output);
         $webServer?->start();
         $retry = 2;

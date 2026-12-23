@@ -2,6 +2,8 @@ services:
   dev:
     image: imap-cleaner-dev:latest
     init: true
+    environment:
+      IMAP_CLEANER_FIXTURE: "1"
     build:
       context: .
       dockerfile: dev.Dockerfile
