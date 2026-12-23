@@ -1,0 +1,6 @@
+parameters:
+    level: 3
+    paths:
+        - src/Commands
+        - imap-cleaner.php
+        - tests

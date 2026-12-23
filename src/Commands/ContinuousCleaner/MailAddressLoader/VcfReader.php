@@ -16,29 +16,21 @@ class VcfReader extends BaseReader
 
     public function readAddressesFrom(string $_filename): array
     {
-        if (!is_readable($_filename)) throw new \Exception("File $_filename is not readable!");#
+        $stream = fopen($_filename, 'r');
+        if (!$stream) {
+            throw new \RuntimeException("Cannot read $_filename");
+        }
         $addresses = [];
-
-        $splitter = new VCard(fopen($_filename,'r'));
-
-        while($vcard = $splitter->getNext()) {
-            //if ($vcard->FN=="Johann Richert")
-            //{
-                //var_dump($vcard);
-                //echo $vcard->FN." ";
-                if (is_iterable($vcard->EMAIL))
-                {
-                    foreach ($vcard->EMAIL as $email)
-                    {
-                        $addresses[(string)$email] = $vcard->FN;
-                        //echo $email." ";
-                    }
+        try {
+            $splitter = new VCard($stream);
+            while ($vcard = $splitter->getNext()) {
+                $names = $vcard->select('FN');
+                foreach ($vcard->select('EMAIL') as $email) {
+                    $addresses[(string) $email] = (string) (reset($names) ?: $email);
                 }
-                //else $addresses[(string)$vcard->EMAIL] = $vcard->FN;
-                //echo "\n";
-                //exit();
-            //}
-
+            }
+        } finally {
+            fclose($stream);
         }
         return $addresses;
     }

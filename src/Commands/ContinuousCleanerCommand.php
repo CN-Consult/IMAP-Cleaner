@@ -14,11 +14,11 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Process\Process;
 
+#[\Symfony\Component\Console\Attribute\AsCommand('mailbox:continuousCleaner')]
 class ContinuousCleanerCommand extends BaseImapCommand
 {
-    protected static $defaultName = "mailbox:continuousCleaner";
 
-    function configure()
+    function configure(): void
     {
         $this->setDescription("Continuously keeps the inbox clean of unwanted mails by moving mails fom unknown senders to a specified mailbox.\nNote: This uses the config file and also supports all options for multiple accounts configured through separate ini-sections.");
         parent::configure();
@@ -33,7 +33,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
         $this->addOption("dryMode",null,InputOption::VALUE_NONE,"If dry-mode is activated, no mails are moved");
     }
 
-    function execute(InputInterface $_input, OutputInterface $_output)
+    function execute(InputInterface $_input, OutputInterface $_output): int
     {
         $statusTracker = new StatusTracker("data/status.json");
         $config = $this->loadConfig($_input);

@@ -23,11 +23,11 @@ use Symfony\Component\Console\Question\ConfirmationQuestion;
 /**
  * Cleans up old mails from the given Mailbox.
  */
+#[\Symfony\Component\Console\Attribute\AsCommand('mailbox:cleanup')]
 class CleanupMailboxCommand extends BaseImapCommand
 {
-	protected static $defaultName = "mailbox:cleanup";
 
-	function configure()
+	function configure(): void
 	{
 		$this->setDescription("Cleans up old mails from the specified mailbox");
 		parent::configure();
@@ -35,7 +35,7 @@ class CleanupMailboxCommand extends BaseImapCommand
 		$this->addOption("age","a",InputOption::VALUE_REQUIRED,"The minimum age of mails that should be deleted.","1 year");
 	}
 
-	function execute(InputInterface $_input, OutputInterface $_output)
+	function execute(InputInterface $_input, OutputInterface $_output): int
 	{
 
 		$email=$_input->getArgument("email");
@@ -56,48 +56,32 @@ class CleanupMailboxCommand extends BaseImapCommand
 			if ($deleteBeforeDate<$now)
 			{
 				$totalCount = imap_num_msg($imap);
-				$oldMessages = imap_search($imap, "BEFORE ". date("d-M-Y",$deleteBeforeDate));
+				$oldMessages = imap_search($imap, "BEFORE ". date("d-M-Y",$deleteBeforeDate), SE_UID);
 				if (is_array($oldMessages)) {
 					$numDeleteMessages = count($oldMessages);
 					if ($_output->isVerbose()) $_output->writeln("Found <info>$numDeleteMessages</info> old Messages in mailbox <info>$mailbox</info>!");
 
-					$helper = $this->getHelper('question');
-					$confirmation = new ConfirmationQuestion("Do you want to continue and delete <info>" . count($oldMessages) . "</info> of <info>$totalCount</info> mails in <info>$mailbox</info> that are older than <info>" . date("Y-m-d", $deleteBeforeDate) . "</info>?\n<fg=red>This action is destructive and cannot be undone!</fg=red> Are you sure? ");
+					/** @var \Symfony\Component\Console\Helper\QuestionHelper $helper */
+        $helper = $this->getHelper('question');
+					$confirmation = new ConfirmationQuestion("Do you want to continue and delete <info>" . count($oldMessages) . "</info> of <info>$totalCount</info> mails in <info>$mailbox</info> that are older than <info>" . date("Y-m-d", $deleteBeforeDate) . "</info>?\n<fg=red>This action is destructive and cannot be undone!</fg=red> Are you sure? ", false);
 					if ($helper->ask($_input, $_output, $confirmation)) {
 						$_output->writeln("Deleting!");
 						$progressBar = new ProgressBar($_output, $numDeleteMessages);
 						$progressBar->setFormat("very_verbose");
-						$numDeletedMessages = 0;
-						$numDeletedSinceLastExpunge = 0;
-						$batchSize = 100; //how many messages to delete at once
+						// Search results need not be consecutive or ordered by date.
+                        foreach (array_chunk($oldMessages, 100) as $uids) {
+                            if (!imap_delete($imap, implode(',', $uids), FT_UID)) {
+                                throw new \RuntimeException('Failed to flag messages for deletion.');
+                            }
+                            $progressBar->advance(count($uids));
+                        }
 
-						$numDeletes = floor($numDeleteMessages / $batchSize);
-						$leftOver = $numDeleteMessages % $batchSize;
-						for ($i = 0; $i < $numDeletes; $i++) {
-							$inMsgNo = $i * $batchSize + 1;
-							$range = "$inMsgNo:" . ($inMsgNo + $batchSize - 1);
-							imap_delete($imap, $range);
-							$progressBar->advance($batchSize);
-							$numDeletedMessages += $batchSize;
-							$numDeletedSinceLastExpunge += $batchSize;
-							if ($numDeletedSinceLastExpunge >1000)
-							{
-								$_output->write(" Expunging mails...");
-								imap_expunge($imap);
-								$numDeletedSinceLastExpunge=0;
-							}
-						}
-						$inMsgNo = $i * $batchSize + 1;
-						$range = "$inMsgNo:" . ($inMsgNo + $leftOver - 1);
-						imap_delete($imap, $range);
-						$numDeletedMessages += $leftOver;
-
-						$progressBar->finish();
+                        $progressBar->finish();
 						$_output->write("\nExpunging marked mails... ");
-						imap_expunge($imap); //expunge to really delete all marked mails
+						if (!imap_expunge($imap)) throw new \RuntimeException("Could not expunge messages.");
 						$_output->writeln("<info>Ok</info>");
 						imap_close($imap);
-						$_output->writeln("Finished! Deleted <fg=red>$numDeletedMessages</fg=red> old Messages!");
+						$_output->writeln("Finished! Deleted <fg=red>$numDeleteMessages</fg=red> old Messages!");
 
 						return 0;
 					} else $_output->writeln("Ok, not doing anything!");

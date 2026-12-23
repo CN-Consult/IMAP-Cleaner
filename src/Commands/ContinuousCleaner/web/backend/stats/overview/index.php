@@ -1,5 +1,5 @@
 <?php
-require_once(__DIR__."/../../init.php");
+$accountEmail = require(__DIR__."/../../init.php");
 
 
 $statsDB = \ImapCleaner\Commands\ContinuousCleaner\StatsDB\Factory::create($accountEmail);

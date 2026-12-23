@@ -121,13 +121,13 @@ class MonthData implements JsonSerializable
      *
      * @throws LogicException if the passed $_valueName is not known
      */
-    public function incrementValue(string $_valueName, DateTimeImmutable $_date, int $_amount=1, string $_uniqueValueIdentifier=null)
+    public function incrementValue(string $_valueName, DateTimeImmutable $_date, int $_amount=1, ?string $_uniqueValueIdentifier=null)
     {
         if (!in_array($_valueName,$this->knownValues)) throw new LogicException("Cannot increment unknown-value '$_valueName'! Known values are: ".implode(",",$this->knownValues));
 
         $this->isDirty = true;
         $dateKey=$_date->format("Y-m-d");
-        if (!$this->days[$dateKey]) $this->days[$dateKey] = $this->zeroTemplate;
+        $this->days[$dateKey] ??= $this->zeroTemplate;
 
         if ($_uniqueValueIdentifier)
         { //we have a unique value identifier that we need to track and only increment the sum if, it is a new one

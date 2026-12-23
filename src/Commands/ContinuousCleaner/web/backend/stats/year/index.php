@@ -1,5 +1,5 @@
 <?php
-require_once(__DIR__."/../../init.php");
+$accountEmail = require(__DIR__."/../../init.php");
 
 
 //month is in format 2023-10 for october 2023

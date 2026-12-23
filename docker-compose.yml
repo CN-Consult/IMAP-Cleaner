@@ -1,11 +1,8 @@
-version: '3.3'
-
 services:
   dev:
     build:
       context: .
       dockerfile: dev.Dockerfile
-    volumes:
-      - .:/app
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+    command: ["sh", "-ec", "php tests/seed.php && exec php imap-cleaner.php mailbox:continuousCleaner --config tests/fixtures/account.ini"]

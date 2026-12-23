@@ -36,7 +36,6 @@ class AccountConfiguration
     /**
      * Create a configuration object from the provided config array
      * @param array $_config The configuration to use
-     * @return void
      * @throws \Exception If the configuration does not contain all necessary configuration values
      */
     public static function createFromConfig(array $_config): AccountConfiguration

@@ -33,7 +33,7 @@ use Symfony\Component\Console\Question\Question;
  */
 class BaseImapCommand extends \Symfony\Component\Console\Command\Command
 {
-	function configure()
+	function configure(): void
 	{
 		parent::configure();
 		$this->addOption("server","s",InputOption::VALUE_REQUIRED,"The server to connect to");
@@ -54,7 +54,7 @@ class BaseImapCommand extends \Symfony\Component\Console\Command\Command
     {
         $config=[];
         $configFilename=$_input->getOption("config");
-        if (is_readable($configFilename))
+        if ($configFilename && is_readable($configFilename))
         {
             $parsedConfig = parse_ini_file($configFilename,true,INI_SCANNER_TYPED);
             if (is_array($parsedConfig)) $config = $parsedConfig;
@@ -63,7 +63,7 @@ class BaseImapCommand extends \Symfony\Component\Console\Command\Command
         return $config;
     }
 
-	function interact(InputInterface $_input, OutputInterface $_output)
+	function interact(InputInterface $_input, OutputInterface $_output): void
 	{
 		$requiredOptions = ["server","password"];
 		$requiredArguments = ["email"];
@@ -82,7 +82,8 @@ class BaseImapCommand extends \Symfony\Component\Console\Command\Command
         }
 
 
-		$helper = $this->getHelper('question');
+		/** @var \Symfony\Component\Console\Helper\QuestionHelper $helper */
+        $helper = $this->getHelper('question');
 
 
         //complete all non available, required arguments

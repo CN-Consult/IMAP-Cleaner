@@ -13,3 +13,6 @@
 # AdminLTE assets copied from Composer at startup and local demo
 /src/Commands/ContinuousCleaner/web/starter.html
 /src/Commands/ContinuousCleaner/web/adminlte/
+
+/.php-cs-fixer.cache
+/.phpunit.cache/

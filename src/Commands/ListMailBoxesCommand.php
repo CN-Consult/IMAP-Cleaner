@@ -22,19 +22,19 @@ use Symfony\Component\Console\Output\OutputInterface;
  * Lists the mailboxes in an IMAP account.
  * This is useful to get the names and paths of the Mailboxes that exist in a specified account
  */
+#[\Symfony\Component\Console\Attribute\AsCommand('mailbox:list')]
 class ListMailBoxesCommand extends BaseImapCommand
 {
 
-	protected static $defaultName = "mailbox:list";
 
-	function configure()
+	function configure(): void
 	{
 		$this->setDescription("Lists all mailboxes");
 		parent::configure();
 		$this->addOption("noCounts",null,InputOption::VALUE_NONE,"Skip counting the number of mails per mailbox");
 	}
 
-	function execute(InputInterface $_input, OutputInterface $_output)
+	function execute(InputInterface $_input, OutputInterface $_output): int
 	{
 		$doCounts = true;
 
@@ -70,7 +70,7 @@ class ListMailBoxesCommand extends BaseImapCommand
 							try {
 								$numEmails = " (" . imap_num_msg($imap) . ")";
 							}
-							catch (Exception $e)
+							catch (\Exception $e)
 							{
 
 							}
