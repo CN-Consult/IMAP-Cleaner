@@ -1,6 +1,6 @@
 <?php
 
-namespace ImapCleaner\Commands\ContinuousCleaner\StatsDB;
+namespace ImapCleaner\Statistics;
 
 class Factory
 {
@@ -11,7 +11,7 @@ class Factory
      */
     public static function create(string $_accountMailAddress): Database
     {
-        $statsDB = new Database(__DIR__."/../../../../data/statsDB/$_accountMailAddress/");
+        $statsDB = new Database(__DIR__."/../../data/statsDB/$_accountMailAddress/");
         $statsDB->defineValue("mails_processed", "The number of mails that where processed");
         $statsDB->defineValue("mails_whitelisted", "The number of mails that where whitelisted");
         $statsDB->defineValue("mails_graylisted", "The number of mails that where graylisted");

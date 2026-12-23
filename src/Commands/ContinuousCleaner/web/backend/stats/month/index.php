@@ -10,7 +10,7 @@ if (!isset($_GET["month"])) {
 $month = $_GET["month"];
 
 
-$statsDB = \ImapCleaner\Commands\ContinuousCleaner\StatsDB\Factory::create($accountEmail);
+$statsDB = \ImapCleaner\Statistics\Factory::create($accountEmail);
 
 $endDate = new DateTime();
 $startDate = DateTime::createFromFormat("Y-m-d", "$month-01");

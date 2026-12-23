@@ -1,5 +1,7 @@
 services:
   dev:
+    image: imap-cleaner-dev:latest
+    init: true
     build:
       context: .
       dockerfile: dev.Dockerfile

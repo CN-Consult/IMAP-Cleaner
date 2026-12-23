@@ -1,6 +1,6 @@
 <?php
 
-namespace ImapCleaner\Commands\ContinuousCleaner;
+namespace ImapCleaner\Mail;
 
 class MailParseException extends \RuntimeException
 {

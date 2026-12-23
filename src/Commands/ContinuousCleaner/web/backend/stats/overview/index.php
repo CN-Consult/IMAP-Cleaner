@@ -3,7 +3,7 @@
 $accountEmail = require(__DIR__."/../../init.php");
 
 
-$statsDB = \ImapCleaner\Commands\ContinuousCleaner\StatsDB\Factory::create($accountEmail);
+$statsDB = \ImapCleaner\Statistics\Factory::create($accountEmail);
 
 $valuesOfToday = $statsDB->getValuesOfDay(new DateTimeImmutable());
 

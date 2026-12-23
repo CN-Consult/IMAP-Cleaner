@@ -32,6 +32,16 @@ use Symfony\Component\Console\Question\Question;
  */
 class BaseImapCommand extends \Symfony\Component\Console\Command\Command
 {
+    protected function server(InputInterface $input): \ImapCleaner\Imap\MailServer
+    {
+        return new \ImapCleaner\Imap\ImapServer(
+            $input->getOption('server'),
+            (int) $input->getOption('port'),
+            $input->getArgument('email'),
+            $input->getOption('password')
+        );
+    }
+
     public function configure(): void
     {
         parent::configure();

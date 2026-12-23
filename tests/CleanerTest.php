@@ -1,6 +1,6 @@
 <?php
 
-use ImapCleaner\Commands\ContinuousCleaner\StatsDB\Factory;
+use ImapCleaner\Statistics\Factory;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 

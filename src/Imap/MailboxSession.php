@@ -1,6 +1,6 @@
 <?php
 
-namespace ImapCleaner\Commands\ContinuousCleaner;
+namespace ImapCleaner\Imap;
 
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
@@ -8,7 +8,7 @@ use DirectoryTree\ImapEngine\Support\Str;
 use RuntimeException;
 
 /** UID operations on one selected folder. Never send CLOSE or unscoped EXPUNGE. */
-final class MailboxSession extends ImapConnection
+final class MailboxSession extends ImapConnection implements ImapClient
 {
     public private(set) ?int $uidValidity = null;
     private array $extensions;
@@ -39,7 +39,17 @@ final class MailboxSession extends ImapConnection
         }
     }
 
-    public function findUids(array $criteria): array
+    public function unreadUids(): array
+    {
+        return $this->findUids(['UNSEEN', 'UNDELETED']);
+    }
+
+    public function before(string $date): array
+    {
+        return $this->findUids(['UNDELETED', 'BEFORE', $date]);
+    }
+
+    private function findUids(array $criteria): array
     {
         return array_map(static fn ($token) => (int) $token->value, $this->search($criteria)->tokensAfter(2));
     }

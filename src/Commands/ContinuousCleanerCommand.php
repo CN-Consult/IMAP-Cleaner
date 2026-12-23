@@ -2,11 +2,14 @@
 
 namespace ImapCleaner\Commands;
 
-use ImapCleaner\Commands\ContinuousCleaner\AccountConfiguration;
-use ImapCleaner\Commands\ContinuousCleaner\Account;
+use ImapCleaner\Worker\AccountConfiguration;
+use ImapCleaner\Commands\ContinuousCleaner\ConsoleDecisionPrompt;
+use ImapCleaner\Imap\ImapServer;
+use ImapCleaner\Storage\FileRuleRepository;
+use ImapCleaner\Worker\MailboxScanner;
 use ImapCleaner\Commands\ContinuousCleaner\WorkerQuestionHelper;
-use ImapCleaner\Commands\ContinuousCleaner\StatsDB\Factory;
-use ImapCleaner\Commands\ContinuousCleaner\StatusTracker;
+use ImapCleaner\Statistics\Factory;
+use ImapCleaner\Worker\StatusTracker;
 use ImapCleaner\Commands\ContinuousCleaner\Webserver;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionException;
 use Symfony\Component\Console\Input\InputInterface;
@@ -34,25 +37,30 @@ class ContinuousCleanerCommand extends BaseImapCommand
     public function execute(InputInterface $_input, OutputInterface $_output): int
     {
         $statusTracker = new StatusTracker("data/status.json");
-        $config = $this->loadConfig($_input);
-        $dryMode = $_input->getOption("dryMode");
-        $interactive = $_input->getOption("interactive");
-        $sleepTime = 20;
+        $config = AccountConfiguration::createFromConfig($this->loadConfig($_input));
+        $prompt = $_input->getOption('interactive')
+            ? new ConsoleDecisionPrompt(new WorkerQuestionHelper($statusTracker), $_input, $_output)
+            : null;
+        $scanner = new MailboxScanner(
+            $config,
+            new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password),
+            new FileRuleRepository($config->whitelistDirectory, $config->graylistDirectory, $config->blacklistDirectory),
+            Factory::create($config->emailAddress),
+            $statusTracker,
+            static fn (string $line) => $_output->writeln($line, OutputInterface::OUTPUT_RAW),
+            $prompt ? $prompt(...) : null,
+            $_input->getOption('dryMode')
+        );
 
-        $accountConfiguration = AccountConfiguration::createFromConfig($config);
-        $statsDB = Factory::create($accountConfiguration->emailAddress);
-        $mainAccount = new Account($accountConfiguration, $statsDB, $_input, $_output);
-
-        $statusTracker->setAccounts([$mainAccount]);
+        $statusTracker->setAccounts([$config]);
         $webServer = new Webserver($_input->getOption("webServerPort"), $_output);
         $webServer->start();
-        $helper = new WorkerQuestionHelper($statusTracker);
         $retry = 2;
         for (;;) {
             try {
-                $mainAccount->doCleanup($statusTracker, $helper, $interactive, $dryMode);
+                $scanner->scan();
                 $retry = 2;
-                $wait = $sleepTime;
+                $wait = 20;
                 $statusTracker->schedule($wait, 'idle');
             } catch (\Symfony\Component\Console\Exception\MissingInputException $e) {
                 throw $e;

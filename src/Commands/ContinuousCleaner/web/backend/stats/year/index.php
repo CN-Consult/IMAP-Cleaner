@@ -10,7 +10,7 @@ if (!isset($_GET["year"])) {
 $year = $_GET["year"];
 
 
-$statsDB = \ImapCleaner\Commands\ContinuousCleaner\StatsDB\Factory::create($accountEmail);
+$statsDB = \ImapCleaner\Statistics\Factory::create($accountEmail);
 
 $months = ["01","02","03","04","05","06","07","08","09","10","11","12"];
 $monthNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sept","Oct","Nov","Dec"];

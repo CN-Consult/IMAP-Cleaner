@@ -1,3 +1,11 @@
+<?php
+
+use ImapCleaner\Version;
+
+require_once __DIR__.'/../../../../vendor/autoload.php';
+header('Cache-Control: no-store');
+$status = json_decode(file_get_contents(__DIR__."/../../../../data/status.json"));
+?>
 <!DOCTYPE html>
 <!--
 This is a starter template page. Use this page to start your new project from
@@ -16,7 +24,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
     <!-- Theme style -->
     <link rel="stylesheet" href="adminlte/css/adminlte.min.css">
 
-    <link rel="stylesheet" href="dashboard.css">
+    <link rel="stylesheet" href="dashboard.css?v=<?= hash_file('crc32b', __DIR__.'/dashboard.css') ?>">
 </head>
 <body class="hold-transition sidebar-mini">
 <div class="wrapper">
@@ -69,12 +77,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                             </p>
                         </a>
                     </li>
-                    <?php
-                        $status = json_decode(file_get_contents(__DIR__."/../../../../data/status.json"));
-                    if ($status && $status->accounts && count($status->accounts) > 0) {
-                        foreach ($status->accounts as $account) {
-
-                            ?>
+                    <?php foreach ($status->accounts ?? [] as $account) : ?>
                     <li class="nav-item menu-open">
                         <a href="#" class="nav-link">
                             <i class="nav-icon fas fa-envelope"></i>
@@ -104,10 +107,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                             </li>
                         </ul>
                     </li>
-                    <?php
-                        }
-                    }
-                    ?>
+                    <?php endforeach; ?>
                     <li class="nav-item">
                         <a href="#" class="nav-link" data-nav-item="logs">
                             <i class="nav-icon fas fa-file-medical-alt"></i>
@@ -135,7 +135,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                     </div><!-- /.col -->
                     <div class="col-sm-6">
                         <ol class="float-sm-right">
-                            <span class="right badge badge-btn">Inbox Cleaner v0.1</span>
+                            <span class="right badge badge-btn">Inbox Cleaner v<?= Version::CURRENT ?></span>
                             <!--<li class="breadcrumb-item"><a href="#">Home</a></li>
                             <li class="breadcrumb-item active">Dashboard</li>-->
                         </ol>
@@ -371,7 +371,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
     <footer class="main-footer">
         <!-- To the right -->
         <div class="float-right d-none d-sm-inline">
-            Version 0.1
+            Version <?= Version::CURRENT ?>
         </div>
         <!-- Default to the left -->
         <strong>Copyright &copy; 2023 <a href="https://file-factory.de">File Factory</a>.</strong> All rights reserved.
@@ -389,6 +389,6 @@ scratch. This page gets rid of all links and provides the needed markup only.
 <script src="external/chart.min.js" integrity="sha512-ElRFoEQdI5Ht6kZvyzXhYG9NqjtkmlkfYk0wr6wHxU9JEHakS7UJZNeml5ALk+8IKlU6jDgMabC3vkumRokgJA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <!-- AdminLTE App -->
 <script src="adminlte/js/adminlte.min.js"></script>
-<script src="dashboard.js"></script>
+<script src="dashboard.js?v=<?= hash_file('crc32b', __DIR__.'/dashboard.js') ?>"></script>
 </body>
 </html>

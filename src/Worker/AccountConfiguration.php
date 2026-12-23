@@ -1,6 +1,6 @@
 <?php
 
-namespace ImapCleaner\Commands\ContinuousCleaner;
+namespace ImapCleaner\Worker;
 
 class AccountConfiguration
 {

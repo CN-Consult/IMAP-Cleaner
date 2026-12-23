@@ -31,49 +31,17 @@ class ListMailBoxesCommand extends BaseImapCommand
 
     public function execute(InputInterface $_input, OutputInterface $_output): int
     {
-        $doCounts = true;
-
-        $email = $_input->getArgument("email");
-        $server = $_input->getOption("server");
-        $port = $_input->getOption("port");
-        $password = $_input->getOption("password");
-        if ($_input->getOption("noCounts")) {
-            $doCounts = false;
-        }
-
-
-        $mailboxIdentifier = "{" . $server . ":" . $port . "/imap/ssl}";
-        $_output->write("Logging in... ");
-        $imap = imap_open($mailboxIdentifier, $email, $password, OP_HALFOPEN | OP_READONLY, 1);
-        if (!$imap) {
-            $_output->writeln("Failed connecting to $server:$port!");
-            return self::FAILURE;
-        }
-        try {
-            $mailboxes = imap_getmailboxes($imap, $mailboxIdentifier, "*");
-            if ($mailboxes === false) {
-                $_output->writeln("Unable to list folders: ".imap_last_error(), OutputInterface::OUTPUT_RAW);
-                return self::FAILURE;
+        $folders = $this->server($_input)->folders(!$_input->getOption('noCounts'));
+        $result = self::SUCCESS;
+        $_output->writeln('These are your mailboxes:');
+        foreach ($folders as $name => $count) {
+            $suffix = $count === null ? '' : " ($count)";
+            if ($count === false) {
+                $result = self::FAILURE;
+                $suffix = ' (count unavailable)';
             }
-            $_output->writeln("These are your mailboxes:");
-            $result = self::SUCCESS;
-            foreach ($mailboxes as $mailbox) {
-                $name = str_replace($mailboxIdentifier, "", $mailbox->name);
-                $count = '';
-                if ($doCounts && !($mailbox->attributes & LATT_NOSELECT)) {
-                    $status = imap_status($imap, $mailbox->name, SA_MESSAGES);
-                    if ($status === false) {
-                        $result = self::FAILURE;
-                        $count = ' (count unavailable)';
-                    } else {
-                        $count = " ($status->messages)";
-                    }
-                }
-                $_output->writeln(" - $name$count", OutputInterface::OUTPUT_RAW);
-            }
-            return $result;
-        } finally {
-            imap_close($imap);
+            $_output->writeln(" - $name$suffix", OutputInterface::OUTPUT_RAW);
         }
+        return $result;
     }
 }

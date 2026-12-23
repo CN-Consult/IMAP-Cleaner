@@ -1,6 +1,6 @@
 <?php
 
-namespace ImapCleaner\Commands\ContinuousCleaner\StatsDB;
+namespace ImapCleaner\Statistics;
 
 use DateTime;
 use DateTimeImmutable;

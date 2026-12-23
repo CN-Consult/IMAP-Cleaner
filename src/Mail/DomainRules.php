@@ -1,6 +1,6 @@
 <?php
 
-namespace ImapCleaner\Commands\ContinuousCleaner;
+namespace ImapCleaner\Mail;
 
 use Pdp\Rules;
 
@@ -31,7 +31,7 @@ final class DomainRules
     public static function wildcardAllowed(string $base): bool
     {
         static $rules;
-        $rules ??= Rules::fromPath(__DIR__.'/../../../resources/public_suffix_list.dat');
+        $rules ??= Rules::fromPath(__DIR__.'/../../resources/public_suffix_list.dat');
         return str_contains($base, '.') && $rules->resolve($base)->registrableDomain()->toString() !== '';
     }
 

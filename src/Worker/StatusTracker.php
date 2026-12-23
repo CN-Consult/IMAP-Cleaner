@@ -1,6 +1,6 @@
 <?php
 
-namespace ImapCleaner\Commands\ContinuousCleaner;
+namespace ImapCleaner\Worker;
 
 /**
  * Tracks the status of the process for the webinterface.
@@ -30,14 +30,14 @@ class StatusTracker
     /**
      * Sets the accounts that the process handles.
      * This is used to update the account information in the status.
-     * @param Account[] $_accounts
+     * @param AccountConfiguration[] $_accounts
      * @return void
      */
     public function setAccounts(array $_accounts)
     {
         $this->status->numAccounts = count($_accounts);
         foreach ($_accounts as $account) {
-            $this->status->accounts[] = $account->getInfoForStatus();
+            $this->status->accounts[] = ['email' => $account->emailAddress, 'accountName' => $account->accountName];
         }
         $this->saveStatus();
     }

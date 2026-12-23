@@ -1,10 +1,10 @@
 <?php
 
-use ImapCleaner\Commands\ContinuousCleaner\DomainRules;
-use ImapCleaner\Commands\ContinuousCleaner\MailAddressLoader\DomainReader;
-use ImapCleaner\Commands\ContinuousCleaner\MailInfo;
-use ImapCleaner\Commands\ContinuousCleaner\MailParseException;
-use ImapCleaner\Commands\ContinuousCleaner\MailParseHelper;
+use ImapCleaner\Classification\Rule;
+use ImapCleaner\Classification\Verdict;
+use ImapCleaner\Mail\DomainRules;
+use ImapCleaner\Mail\HeaderParser;
+use ImapCleaner\Mail\MailParseException;
 use PHPUnit\Framework\TestCase;
 
 final class StabilityTest extends TestCase
@@ -19,17 +19,16 @@ final class StabilityTest extends TestCase
         self::assertFalse(DomainRules::wildcardAllowed('foo.ck'));
         self::assertTrue(DomainRules::wildcardAllowed('www.ck'));
         $this->expectException(InvalidArgumentException::class);
-        (new DomainReader())->addDomain('*.CO.UK');
+        Rule::domain(Verdict::Spam, '*.CO.UK');
     }
 
     public function testFoldedMixedCaseHeadersAndBadDate(): void
     {
-        $headers = (new MailParseHelper())->parse_rfc822_headers("fRoM: Example\r\n <Name@Example.COM>\r\ndate: nonsense\r\n");
-        $mail = new MailInfo((object) $headers);
-        self::assertSame('Name@example.com', $mail->fromAddress());
-        self::assertSame('', $mail->subject());
-        self::assertSame(date('Y-m-d'), $mail->dateTime()->format('Y-m-d'));
+        $mail = (new HeaderParser())->parse("fRoM: Example\r\n <Name@Example.COM>\r\ndate: nonsense\r\n");
+        self::assertSame('Name@example.com', $mail->sender->value);
+        self::assertSame('', $mail->subject);
+        self::assertSame(date('Y-m-d'), $mail->date->format('Y-m-d'));
         $this->expectException(MailParseException::class);
-        (new MailParseHelper())->parse_rfc822_headers("From: one@example.com\r\nFROM: two@example.com\r\n");
+        (new HeaderParser())->parse("From: one@example.com\r\nFROM: two@example.com\r\n");
     }
 }

@@ -22,13 +22,19 @@ generated and trusted inside that container. No host directories are mounted.
 The tests reset only the synthetic account in `tests/fixtures/account.ini`.
 They exercise the CLI, rule files, vCards, IMAP moves and the HTTP dashboard.
 
-To see the four sample messages being classified, run the following after
-building the image and visit [the dashboard](http://127.0.0.1:8080).
-Stop with Ctrl+C. Start a new container to reset the demo.
+For manual testing, build and start the current working tree, including
+uncommitted edits. The command replaces the demo container and resets the
+synthetic messages. Visit [the dashboard](http://127.0.0.1:8080) and check
+the version badge against the CLI.
 
 ```sh
-docker compose run --rm --service-ports dev
+docker compose up -d --build --force-recreate dev
+docker compose exec dev php imap-cleaner.php --version
 ```
+
+Stop the demo with `docker compose down`. A previously started one-off
+`docker compose run --service-ports` container must be stopped separately
+if it still occupies port 8080.
 
 For manual tests, run `docker compose run --rm dev sh`. Inside the container
 use `php tests/seed.php` to reset and populate the mailbox, then try
@@ -46,6 +52,33 @@ MIME decoding and test setup.
 
 The root production Dockerfile still targets PHP 7.3
 and cannot build this development version. See [the roadmap](ROADMAP.md).
+
+## Classification and decisions
+
+`Worker/MailboxScanner` runs one scan against a selected `Imap/ImapClient`.
+`Mail/HeaderParser` converts raw headers to a `Message` with a normalized
+`MailAddress`. `Classification/Classifier` returns the matching rule or null.
+Whitelist takes precedence over graylist, then blacklist. Within one list,
+an exact sender wins over a domain, followed by the most specific wildcard.
+
+`Decision/Decision::options()` produces the allowed choices for a sender.
+The console maps their IDs to labels. `DecisionService::process()` accepts
+an optional choice ID, checks that the choice still applies, saves any rule
+and moves the message when required. An unmatched sender without a choice
+goes to review. `spam:once` moves only that message. Dry runs skip all writes
+to rules, mail and counters.
+
+`Storage/FileRuleRepository` reads the existing `.list`, `.domains` and
+`.vcf` files on each scan. Manual choices append to `dynamic.list` or
+`dynamic.domains` and take effect immediately. The repository interface
+allows replacing file storage without changing the classifier.
+
+Run the server-independent tests from a built development image without
+starting the Dovecot entrypoint.
+
+```sh
+docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.php tests/RulesTest.php tests/StabilityTest.php tests/MailboxScannerTest.php
+```
 
 ## CLI commands
 

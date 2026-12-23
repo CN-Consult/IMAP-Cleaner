@@ -1,0 +1,44 @@
+<?php
+
+namespace ImapCleaner\Imap;
+
+final readonly class ImapServer implements MailServer
+{
+    public function __construct(
+        private string $host,
+        private int $port,
+        private string $user,
+        #[\SensitiveParameter] private string $password
+    ) {
+    }
+
+    public function open(string $folder, bool $readOnly = false): ImapClient
+    {
+        return MailboxSession::open($this->host, $this->port, $this->user, $this->password, $folder, $readOnly);
+    }
+
+    public function folders(bool $counts): iterable
+    {
+        $prefix = '{'.$this->host.':'.$this->port.'/imap/ssl}';
+        $imap = imap_open($prefix, $this->user, $this->password, OP_HALFOPEN | OP_READONLY, 1);
+        if (!$imap) {
+            throw new \RuntimeException("Failed connecting to $this->host:$this->port!");
+        }
+        try {
+            $mailboxes = imap_getmailboxes($imap, $prefix, '*');
+            if ($mailboxes === false) {
+                throw new \RuntimeException('Unable to list folders: '.imap_last_error());
+            }
+            foreach ($mailboxes as $mailbox) {
+                $count = null;
+                if ($counts && !($mailbox->attributes & LATT_NOSELECT)) {
+                    $status = imap_status($imap, $mailbox->name, SA_MESSAGES);
+                    $count = $status === false ? false : $status->messages;
+                }
+                yield str_replace($prefix, '', $mailbox->name) => $count;
+            }
+        } finally {
+            imap_close($imap);
+        }
+    }
+}

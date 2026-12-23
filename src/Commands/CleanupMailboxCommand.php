@@ -36,10 +36,6 @@ class CleanupMailboxCommand extends BaseImapCommand
     public function execute(InputInterface $_input, OutputInterface $_output): int
     {
 
-        $email = $_input->getArgument("email");
-        $server = $_input->getOption("server");
-        $port = $_input->getOption("port");
-        $password = $_input->getOption("password");
         $mailbox = $_input->getArgument("mailbox");
 
 
@@ -50,9 +46,9 @@ class CleanupMailboxCommand extends BaseImapCommand
         }
 
         try {
-            $imap = ContinuousCleaner\MailboxSession::open($server, (int) $port, $email, $password, $mailbox);
+            $imap = $this->server($_input)->open($mailbox);
             $date = date('d-M-Y', $cutoff);
-            $uids = $imap->findUids(['UNDELETED', 'BEFORE', $date]);
+            $uids = $imap->before($date);
             $count = count($uids);
             if (!$count) {
                 $_output->writeln("No messages before $date.");
