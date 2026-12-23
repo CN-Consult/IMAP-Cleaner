@@ -1,1 +1,15 @@
 /vendor/
+/.idea/
+.DS_Store
+.env
+.env.*
+
+# Private account settings, contacts, learned rules and runtime statistics
+/config/*
+!/config/config.example.ini
+/data/
+*.vcf
+
+# AdminLTE assets copied from Composer at startup and local demo
+/src/Commands/ContinuousCleaner/web/starter.html
+/src/Commands/ContinuousCleaner/web/adminlte/

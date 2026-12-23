@@ -1,4 +1,14 @@
+.git
+.idea
+**/.DS_Store
+**/.env*
+**/*.vcf
+config
+data
+vendor
 docker-compose.yml
 Dockerfile
 dev.Dockerfile
-vendor
+dev-test.sh
+src/Commands/ContinuousCleaner/web/starter.html
+src/Commands/ContinuousCleaner/web/adminlte/

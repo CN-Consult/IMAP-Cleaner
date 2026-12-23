@@ -13,8 +13,13 @@
     }
   ],
   "require": {
-    "symfony/console": "5.0.7",
-    "ext-imap": "*"
+    "symfony/console": "5.x",
+    "symfony/process": "5.x",
+    "sabre/vobject": "4.x",
+    "ext-imap": "*",
+    "ext-mailparse": "*",
+    "ext-json": "*",
+    "almasaeed2010/adminlte": "~3.2"
   },
   "autoload": {
     "psr-4": {

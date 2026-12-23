@@ -14,9 +14,10 @@ require __DIR__ . '/vendor/autoload.php';
 
 use Symfony\Component\Console\Application;
 
-$application = new Application("IMAP-Cleaner","1.0.1");
+$application = new Application("IMAP-Cleaner","2.0");
 
 $application->add(new \ImapCleaner\Commands\ListMailBoxesCommand());
 $application->add(new \ImapCleaner\Commands\CleanupMailboxCommand());
+$application->add(new \ImapCleaner\Commands\ContinuousCleanerCommand());
 
 $application->run();

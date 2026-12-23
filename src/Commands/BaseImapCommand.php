@@ -39,17 +39,53 @@ class BaseImapCommand extends \Symfony\Component\Console\Command\Command
 		$this->addOption("server","s",InputOption::VALUE_REQUIRED,"The server to connect to");
 		$this->addOption("port","p",InputOption::VALUE_REQUIRED,"The port to connect to",993);
 		$this->addOption("password",null,InputOption::VALUE_REQUIRED,"The password to use for authentication");
+        $this->addOption("config","c",InputOption::VALUE_REQUIRED,"A path to the config file containing config options in ini-style format.\nNote: Command-line parameters override options from the config file if present.");
 
 		$this->addArgument("email",InputArgument::REQUIRED);
 	}
+
+    /**
+     * Returns the loaded configuration as an associative array.
+     * Returns an empty array if the config file could not be read.
+     * @param InputInterface $_input The input to fetch the config path from
+     * @return array
+     */
+    protected function loadConfig(InputInterface $_input)
+    {
+        $config=[];
+        $configFilename=$_input->getOption("config");
+        if (is_readable($configFilename))
+        {
+            $parsedConfig = parse_ini_file($configFilename,true,INI_SCANNER_TYPED);
+            if (is_array($parsedConfig)) $config = $parsedConfig;
+        }
+
+        return $config;
+    }
 
 	function interact(InputInterface $_input, OutputInterface $_output)
 	{
 		$requiredOptions = ["server","password"];
 		$requiredArguments = ["email"];
+
+        //load argument/options from config file if possible
+        $config = $this->loadConfig($_input);
+        foreach ($requiredArguments as $requiredArgument)
+        {
+            $value = $_input->getArgument($requiredArgument);
+            if (!$value && isset($config[$requiredArgument])) $_input->setArgument($requiredArgument, $config[$requiredArgument]);
+        }
+        foreach ($requiredOptions as $requiredOption)
+        {
+            $value = $_input->getOption($requiredOption);
+            if (!$value && isset($config[$requiredOption])) $_input->setOption($requiredOption, $config[$requiredOption]);
+        }
+
+
 		$helper = $this->getHelper('question');
 
 
+        //complete all non available, required arguments
 		foreach ($requiredArguments as $requiredArgument)
 		{
 			$value = $_input->getArgument($requiredArgument);
@@ -66,6 +102,7 @@ class BaseImapCommand extends \Symfony\Component\Console\Command\Command
 			}
 		}
 
+        //complete all non available, required options
 		foreach ($requiredOptions as $requiredOption)
 		{
 			$value = $_input->getOption($requiredOption);
