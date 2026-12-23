@@ -3,6 +3,8 @@
 namespace ImapCleaner\Statistics;
 
 use DateTimeImmutable;
+use ImapCleaner\Classification\Rule;
+use ImapCleaner\Storage\SqliteRuleRepository;
 use ImapCleaner\Classification\Verdict;
 use ImapCleaner\Mail\Message;
 use ImapCleaner\Storage\MessageRepository;
@@ -16,13 +18,16 @@ class Database
     {
     }
 
-    public function record(string $folder, int $validity, int $uid, ?Message $mail, Verdict $verdict, ?string $target): void
+    public function record(string $folder, int $validity, int $uid, ?Message $mail, Verdict $verdict, ?string $target, ?Rule $rule = null): void
     {
-        $this->db->transaction(function () use ($folder, $validity, $uid, $mail, $verdict, $target) {
+        $this->db->transaction(function () use ($folder, $validity, $uid, $mail, $verdict, $target, $rule) {
             $messages = new MessageRepository($this->db, $this->account);
             $id = $messages->remember($folder, $validity, $uid, $mail);
             if (!$messages->recordEvent($id, $verdict, $target)) {
                 return;
+            }
+            if ($rule) {
+                (new SqliteRuleRepository($this->db, $this->account))->hit($rule);
             }
             $date = $mail?->date ?? new DateTimeImmutable();
             if ($mail && $verdict === Verdict::Allow && $this->db->query(

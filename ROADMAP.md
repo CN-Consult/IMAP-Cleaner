@@ -91,11 +91,16 @@ dem Smartphone. Sie überleben einen Reload. Der Worker läuft parallel weiter.
 ### 7. Regelverwaltung · v2.0.0-beta.2
 
 - Suchen, filtern, anlegen, bearbeiten, deaktivieren und löschen.
+- Konto in der Regelliste und beim Bearbeiten anzeigen. Regeln und offene
+  Prüffälle nach Konto filtern. Beim Anlegen und Importieren das Zielkonto
+  wählen und bei nur einem Konto vorauswählen.
 - Herkunft, Priorität, Konflikte, Trefferzahl und letzten Treffer anzeigen.
 - Import, Export, VCF und eine Testfunktion für Absender bereitstellen.
 
 **Abnahme** — Der Worker übernimmt Änderungen ohne Neustart. Die Oberfläche
 erklärt die wirksame Regel und erlaubt Korrekturen ohne Dateibearbeitung.
+Bei zwei gespeicherten Konten bleiben Regeln, Treffer, Vorschauen und
+Entscheidungen auch für identische Absender getrennt.
 
 ### 8. Dashboard und Protokollierung · v2.0.0-beta.3
 
@@ -107,7 +112,21 @@ erklärt die wirksame Regel und erlaubt Korrekturen ohne Dateibearbeitung.
 **Abnahme** — Testdaten und Kennzahlen stimmen überein. Ausfälle und
 Einzelentscheidungen sind nachvollziehbar. Alte Protokolle werden bereinigt.
 
-### 9. Docker und Coolify · v2.0.0-rc.1
+### 9. Multi-Account-Betrieb des Workers · v2.0.0-beta.4
+
+- Mehrere IMAP-Konten in einer Installation konfigurieren. Zugangsdaten
+  extern halten und bestehende Einzelkonto-Konfigurationen unterstützen.
+- Scans, Quarantäne und Aktionen je Konto unabhängig planen. Ein langsames
+  oder ausgefallenes Konto darf andere Konten nicht blockieren.
+- Status, letzten erfolgreichen Scan, Wiederholungen und Statistiken je
+  Konto im Dashboard ausweisen. Offene Aktionen nach Neustart fortsetzen.
+
+**Abnahme** — Zwei synthetische Postfächer mit identischen Absendern und
+unterschiedlichen Regeln werden gleichzeitig überwacht. Bei Ausfall eines
+Kontos läuft das andere weiter. Nach Wiederverbindung und Neustart gibt es
+weder vertauschte Nachrichten noch doppelt ausgeführte Aktionen.
+
+### 10. Docker und Coolify · v2.0.0-rc.1
 
 - Multi-Stage-Image mit Webserver und überwachtem Worker in einem Container
   ohne Root-Rechte bereitstellen. Healthchecks für beide einrichten.
@@ -120,11 +139,11 @@ Wiederherstellung funktionieren ohne Datenverlust. Keine Zugangsdaten im Image.
 
 ## Weiterentwicklung
 
-### 10. Praxistest und Komfort · v2.0.0
+### 11. Praxistest und Komfort · v2.0.0
 
 Nach dem Praxistest priorisieren wir optionale Verbesserungen wie
 Regelvorschläge, Zusammenführen redundanter Regeln, Tastatursteuerung,
-Rückgängig-Funktion, Benachrichtigungen, Statistikbereinigung, mehrere Konten,
+Rückgängig-Funktion, Benachrichtigungen, Statistikbereinigung,
 IMAP IDLE, vertrauenswürdige Authentifizierungsergebnisse und Dark Mode.
 Endgültiges Löschen bleibt eine separate, ausdrücklich aktivierte Funktion
 mit Aufbewahrungsfrist.

@@ -1,0 +1,18 @@
+// The selected account scopes every request, including tests and message previews.
+function showAccount(select, note, data, locked = false) {
+    const accounts = data.accounts;
+    const selected = accounts.find(account => account.id === data.account);
+    const options = accounts.map(account => {
+        let label = account.name + ' · ' + account.email;
+        if (accounts.some(other => other.id !== account.id && other.email === account.email)) {
+            label += ' · ' + account.server + ':' + account.port;
+        }
+        return new Option(label, account.id);
+    });
+    select.replaceChildren(...options);
+    select.value = selected.id;
+    select.disabled = locked || accounts.length === 1;
+    note.textContent = selected.worker ? 'Worker account' : 'No worker assigned. Moves wait until this account runs.';
+    note.classList.toggle('account-waiting', !selected.worker);
+    return selected;
+}

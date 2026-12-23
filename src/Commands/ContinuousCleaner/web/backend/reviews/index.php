@@ -2,6 +2,7 @@
 
 use ImapCleaner\Storage\ReviewRepository;
 use ImapCleaner\Storage\SqliteStore;
+use ImapCleaner\Commands\ContinuousCleaner\DashboardAccounts;
 
 require __DIR__.'/../../../access.php';
 $post = $_SERVER["REQUEST_METHOD"] === "POST";
@@ -22,11 +23,14 @@ try {
     if (!$account) {
         respond(['error' => 'No initialized account'], 503);
     }
+    $reader = SqliteStore::read();
+    $accounts = new DashboardAccounts($reader, $account, $_GET['account'] ?? null);
+    $account = $accounts->selected;
     $writable = ($status['dryRun'] ?? true) === false;
     if ($post && !$writable) {
         respond(['error' => 'Dry mode is read-only'], 403);
     }
-    $db = $post ? SqliteStore::open() : SqliteStore::read();
+    $db = $post ? SqliteStore::open() : $reader;
     $reviews = new ReviewRepository($db, $account);
     if ($post) {
         if (($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json') {
@@ -56,10 +60,12 @@ try {
         unset($row['folder'], $row['uid_validity'], $row['uid']);
         $items[] = $row;
     }
-    respond([
+    respond($accounts->metadata() + [
         'items' => $items, 'revision' => $reviews->revision($rows),
         'queued' => count($reviews->pendingActions()), 'writable' => $writable,
     ]);
+} catch (OutOfBoundsException $e) {
+    respond(['error' => 'Unknown account.'], 404);
 } catch (LogicException $e) {
     respond(['error' => $e->getMessage()], 409);
 } catch (Throwable $e) {

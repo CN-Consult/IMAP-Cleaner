@@ -153,7 +153,7 @@ final class PersistenceTest extends TestCase
         $hash = hash_file('sha256', $path);
         $this->cli('new', 'restore', $path)->mustRun();
         $db = SqliteStore::open("$this->root/new");
-        self::assertSame(3, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(4, $db->query('PRAGMA user_version')->fetchColumn());
         self::assertSame('Old', $db->query('SELECT name FROM accounts')->fetchColumn());
         self::assertSame($hash, hash_file('sha256', $path));
     }

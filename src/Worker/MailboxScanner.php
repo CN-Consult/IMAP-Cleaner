@@ -96,7 +96,8 @@ final class MailboxScanner
             $target = $decisions->target($verdict);
             ($this->log)(($this->dryRun ? 'Dry run: ' : '')."UID $uid: $verdict->value".($target === null ? '' : " -> $target"));
             if (!$this->dryRun) {
-                $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target);
+                $rule = $message ? $decisions->matchingRule($message->sender) : null;
+                $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target, $rule);
                 if ($verdict === Verdict::Allow && $message) {
                     $this->allowed[$uid] = $message->sender;
                 }

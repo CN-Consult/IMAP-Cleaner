@@ -1,0 +1,37 @@
+<?php
+
+namespace ImapCleaner\Commands\ContinuousCleaner;
+
+use ImapCleaner\Storage\SqliteStore;
+
+/** The signed-in administrator manages the accounts stored in this installation. */
+final readonly class DashboardAccounts
+{
+    public array $accounts;
+    public int $selected;
+
+    public function __construct(SqliteStore $db, int $worker, mixed $requested)
+    {
+        $accounts = $db->query(
+            'SELECT id,name,email,server,port FROM accounts WHERE imported_at IS NOT NULL ORDER BY name,email,id'
+        )->fetchAll();
+        $selected = $requested ?? $worker;
+        $id = null;
+        foreach ($accounts as $i => $account) {
+            $accounts[$i]['worker'] = $account['id'] === $worker;
+            if ($selected === $account['id'] || $selected === (string) $account['id']) {
+                $id = $account['id'];
+            }
+        }
+        if ($id === null) {
+            throw new \OutOfBoundsException('Unknown account.');
+        }
+        $this->selected = $id;
+        $this->accounts = $accounts;
+    }
+
+    public function metadata(): array
+    {
+        return ['accounts' => $this->accounts, 'account' => $this->selected];
+    }
+}

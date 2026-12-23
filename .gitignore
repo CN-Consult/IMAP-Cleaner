@@ -19,3 +19,6 @@
 
 *.sqlite
 *.sqlite-*
+
+# Private downloads from the rule manager
+imap-cleaner-rules*.json

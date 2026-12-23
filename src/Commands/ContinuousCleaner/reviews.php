@@ -6,6 +6,11 @@
         </div>
         <button class="btn btn-light border" id="rq-refresh" aria-label="Refresh reviews"><i class="fas fa-sync-alt"></i></button>
     </div>
+    <div class="account-filter">
+        <label for="rq-account">Account</label>
+        <select id="rq-account" class="custom-select" disabled></select>
+        <small id="rq-worker"></small>
+    </div>
     <div id="rq-feedback" role="status" hidden></div>
     <div class="rq-grid" id="rq-grid" hidden>
         <section class="rq-panel rq-left" aria-label="Message groups">

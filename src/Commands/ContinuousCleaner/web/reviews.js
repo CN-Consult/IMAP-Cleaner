@@ -10,7 +10,8 @@ $(function () {
     const plural = n => n + (n === 1 ? ' message' : ' messages');
     const pageOpen = () => $('#reviewNav').hasClass('active');
 
-    async function request(url, data) {
+    async function request(url, data, account = queue?.account) {
+        if (account) url += (url.includes('?') ? '&' : '?') + 'account=' + account;
         const response = await fetch(url, data ? {
             method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
             body: JSON.stringify(data)
@@ -159,13 +160,14 @@ $(function () {
         }
     }
 
-    async function load(preferred = current?.id, silent = false) {
+    async function load(preferred = current?.id, silent = false, account = queue?.account) {
         if (busy) return;
         busy = true;
         try {
-            const result = await request(api);
+            const result = await request(api, null, account);
             $('.rq-count').text(result.items.length);
             if (!pageOpen()) return;
+            showAccount(byId('account'), byId('worker'), result);
             byId('stats').textContent = result.items.length + ' open · ' + result.queued + ' queued for the worker'
                 + (result.writable ? '' : ' · Read only');
             if (silent && queue && result.revision === queue.revision && result.writable === queue.writable) return;
@@ -185,6 +187,7 @@ $(function () {
                 current = scope = verdict = null;
             }
         } catch {
+            if (queue) showAccount(byId('account'), byId('worker'), queue);
             feedback('Cannot load reviews. Refresh to try again.', true);
         } finally {
             busy = false;
@@ -225,6 +228,19 @@ $(function () {
         renderGroups();
         select(current);
     });
+    byId('account').onchange = async () => {
+        const target = Number(byId('account').value);
+        if (busy) {
+            byId('account').value = queue.account;
+            return;
+        }
+        byId('account').disabled = true;
+        byId('grid').inert = true;
+        feedback('');
+        await load(null, false, target);
+        byId('grid').inert = false;
+        showAccount(byId('account'), byId('worker'), queue);
+    };
     byId('refresh').onclick = () => { feedback(''); load(); };
     $('#reviewNav').on('click', () => {
         if (window.innerWidth < 992) $('body').removeClass('sidebar-open').addClass('sidebar-closed sidebar-collapse');

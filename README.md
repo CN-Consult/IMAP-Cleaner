@@ -122,6 +122,54 @@ docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.p
   after confirmation. Messages already marked for deletion are excluded.
 - `mailbox:continuousCleaner` monitors unread messages.
 
+## Selecting an account
+
+Rules and Review queue each show one account at a time. The signed-in
+administrator can select any account initialized in this installation's
+SQLite database. The worker account is selected initially. With only one
+account the selector is filled in automatically. Sender tests, conflicts,
+exports, review previews, matches and decisions use the selected account.
+Add rule and Import can target a different account. Editing a rule keeps
+its account fixed.
+
+The worker still scans one account per installation. Decisions for another
+account are saved, but moves wait until that account runs. Account filters
+do not change the worker configuration or dashboard statistics.
+
+## Managing rules
+
+Open [Rules](http://127.0.0.1:8080/#rules) in the signed-in dashboard.
+Search by pattern, contact name or source. Filter by list, scope or status.
+The conflict filter shows enabled patterns with overlapping matches on
+different lists. Select a conflict to inspect or edit the related rules.
+Test a sender to see every active match in priority order, without changing
+mail or statistics. Allow takes precedence over Graylist, then Block.
+Within a list, sender wins over exact domain, then the longest matching
+wildcard. A wildcard excludes its base domain.
+
+The worker reloads enabled rules each scan and applies them to unread inbox
+messages and open reviews. Already queued moves keep their original decision.
+Pausing a rule preserves its history. Deleting it also deletes its counters.
+An explicit new decision for an identical paused rule enables it again.
+Changing the pattern, scope or list resets the hit count. Name-only edits
+preserve it. Hits count newly recorded inbox classifications and review
+decisions using that rule since the beta 2 migration. Repeated scans of
+the same inbox UID and verdict do not add hits. A released message may
+be classified again under its new inbox UID. The last-hit time refers to
+classification, not the original message date. The page refreshes every
+20 seconds. Dry mode allows viewing, testing and exporting only.
+
+Export downloads all rules for this account as JSON, including paused rules
+and display names. Store this file privately. For history, sources and
+statistics use a database backup. The CLI list export includes active rules
+only. Web import accepts files up to 2 MB. Select the destination list for
+`.list` (one address or `address=name` per line), `.domains` (one
+`@example.org` or `*.example.org` per line) and `.vcf` contacts.
+JSON exported by the dashboard uses each rule's own list and enabled state.
+An import merges duplicates without changing their settings. An invalid
+rule aborts the import. The dashboard records the upload filename as a
+source. No original file is modified.
+
 ## Review queue in the browser
 
 Open [Review queue](http://127.0.0.1:8080/#reviews) after starting the demo.

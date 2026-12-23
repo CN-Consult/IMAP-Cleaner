@@ -16,19 +16,27 @@ final class RuleMatcher
 
     public function match(MailAddress $address): ?Rule
     {
+        foreach ($this->matches($address) as $rule) {
+            return $rule;
+        }
+        return null;
+    }
+
+    /** @return iterable<Rule> */
+    public function matches(MailAddress $address): iterable
+    {
         $domain = $address->domain;
-        $exact = $this->index[RuleScope::Sender->value][$address->value]
-            ?? $this->index[RuleScope::Domain->value][$domain] ?? null;
-        if ($exact) {
-            return $exact;
+        if ($sender = $this->index[RuleScope::Sender->value][$address->value] ?? null) {
+            yield $sender;
+        }
+        if ($exact = $this->index[RuleScope::Domain->value][$domain] ?? null) {
+            yield $exact;
         }
         while (($dot = strpos($domain, '.')) !== false) {
             $domain = substr($domain, $dot + 1);
-            $wildcard = $this->index[RuleScope::Wildcard->value][$domain] ?? null;
-            if ($wildcard) {
-                return $wildcard;
+            if ($wildcard = $this->index[RuleScope::Wildcard->value][$domain] ?? null) {
+                yield $wildcard;
             }
         }
-        return null;
     }
 }

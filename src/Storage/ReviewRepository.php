@@ -98,7 +98,8 @@ final readonly class ReviewRepository
             }
             $this->close($reviewId, $choice);
             if ($decision->newRule) {
-                $this->rules->import($decision->newRule, $row['display_name'], $revision === null ? 'cli' : 'web');
+                $this->rules->learn($decision->newRule, $row['display_name'], $revision === null ? 'cli' : 'web');
+                $this->rules->hit($decision->newRule);
                 $this->applyRules();
             }
         });
@@ -117,6 +118,7 @@ final readonly class ReviewRepository
         $classifier = new Classifier($this->rules->all());
         foreach ($this->pending() as $row) {
             if ($row['sender'] && ($rule = $classifier->match(new MailAddress($row['sender'])))) {
+                $this->rules->hit($rule);
                 $this->close($row['id'], $rule->verdict->value.':rule');
             }
         }

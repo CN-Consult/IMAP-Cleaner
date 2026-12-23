@@ -26,6 +26,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
     <link rel="stylesheet" href="adminlte/css/adminlte.min.css">
 
     <link rel="stylesheet" href="dashboard.css?v=<?= hash_file('crc32b', __DIR__.'/dashboard.css') ?>">
+    <link rel="stylesheet" href="rules.css?v=<?= hash_file('crc32b', __DIR__.'/rules.css') ?>">
 </head>
 <body class="hold-transition sidebar-mini">
 <div class="wrapper">
@@ -90,6 +91,12 @@ scratch. This page gets rid of all links and provides the needed markup only.
                             <p>Review queue <span class="right badge badge-primary rq-count"></span></p>
                         </a>
                     </li>
+                    <li class="nav-item">
+                        <a id="rulesNav" href="#rules" class="nav-link" data-nav-item="rules">
+                            <i class="nav-icon fas fa-sliders-h"></i>
+                            <p>Rules</p>
+                        </a>
+                    </li>
                     <?php foreach ($status->accounts ?? [] as $account) : ?>
                     <li class="nav-item menu-open">
                         <a href="#" class="nav-link">
@@ -102,7 +109,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                         <ul class="nav nav-treeview">
                             <li class="nav-item">
                                 <a id="mailboxOverview" href="#" class="nav-link" data-nav-item="mailbox-overview">
-                                    <i class="far fa-chart-pie nav-icon"></i>
+                                    <i class="fas fa-chart-pie nav-icon"></i>
                                     <p>Overview</p>
                                 </a>
                             </li>
@@ -224,6 +231,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
     <!-- /.content-wrapper -->
 
     <?php require __DIR__.'/../reviews.php'; ?>
+    <?php require __DIR__.'/../rules.php'; ?>
     <div class="content-wrapper mailbox-overview">
         <!-- Content Header (Page header) -->
         <section class="content-header">
@@ -404,6 +412,8 @@ scratch. This page gets rid of all links and provides the needed markup only.
 <!-- AdminLTE App -->
 <script src="adminlte/js/adminlte.min.js"></script>
 <script src="dashboard.js?v=<?= hash_file('crc32b', __DIR__.'/dashboard.js') ?>"></script>
+<script src="accounts.js?v=<?= hash_file('crc32b', __DIR__.'/accounts.js') ?>"></script>
 <script src="reviews.js?v=<?= hash_file('crc32b', __DIR__.'/reviews.js') ?>"></script>
+<script src="rules.js?v=<?= hash_file('crc32b', __DIR__.'/rules.js') ?>"></script>
 </body>
 </html>

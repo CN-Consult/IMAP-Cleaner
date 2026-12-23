@@ -3,6 +3,7 @@
 namespace ImapCleaner\Decision;
 
 use ImapCleaner\Classification\Classifier;
+use ImapCleaner\Classification\Rule;
 use ImapCleaner\Classification\Verdict;
 use ImapCleaner\Imap\ImapClient;
 use ImapCleaner\Mail\MailAddress;
@@ -24,9 +25,14 @@ final class DecisionService
         $this->classifier = new Classifier($rules->all());
     }
 
+    public function matchingRule(MailAddress $address): ?Rule
+    {
+        return $this->classifier->match($address);
+    }
+
     public function classify(MailAddress $address): Verdict
     {
-        return $this->classifier->match($address)?->verdict ?? Verdict::Review;
+        return $this->matchingRule($address)?->verdict ?? Verdict::Review;
     }
 
     public function target(Verdict $verdict): ?string

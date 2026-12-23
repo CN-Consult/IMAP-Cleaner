@@ -427,8 +427,113 @@ final class CleanerTest extends TestCase
             self::assertSame([], $result['items']);
             self::assertSame(2, $result['queued']);
             self::assertSame(0, $db->query('SELECT COUNT(preview) FROM reviews')->fetchColumn());
+            self::assertSame(2, $db->query('SELECT hits FROM rules')->fetchColumn());
             self::assertSame('web', SqliteStore::read($this->path)->query('SELECT source FROM rule_sources')->fetchColumn());
             self::assertCount(2, TestMailbox::subjects('Review'));
+        } finally {
+            $worker->stop();
+        }
+    }
+
+    public function testProtectedRuleManagementAndAtomicUploads(): void
+    {
+        TestMailbox::reset();
+        $worker = $this->command('continuousCleaner', '--webServerPort=18093');
+        $worker->start();
+        try {
+            $this->waitForSleep($worker);
+            $url = 'http://127.0.0.1:18093/';
+            $api = $url.'backend/rules/';
+            $this->fetch($api, '', expected: 401);
+            $cookie = $this->login($url);
+            $html = $this->fetch($url, $cookie);
+            self::assertSame(1, preg_match('/name="csrf-token" content="([a-f0-9]+)"/', $html, $matches));
+            $token = $matches[1];
+            $list = fn () => json_decode($this->fetch($api, $cookie), true, flags: JSON_THROW_ON_ERROR);
+            $create = [
+                'action' => 'create', 'scope' => 'wildcard', 'verdict' => 'black',
+                'value' => '*.shop.co.uk', 'revision' => $list()['revision'],
+            ];
+            $this->fetch($api, $cookie, $create, '', 403);
+            $this->fetch($api, $cookie, $create, $token);
+            $this->fetch($api, $cookie, $create, $token, 409);
+            $upload = function (string $name, string $text, int $status = 200) use ($api, $cookie, $token, $list) {
+                $body = '';
+                foreach (['revision' => $list()['revision'], 'verdict' => 'white'] as $key => $value) {
+                    $body .= "--test\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n";
+                }
+                $body .= "--test\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\n"
+                    ."Content-Type: application/octet-stream\r\n\r\n$text\r\n--test--\r\n";
+                $context = stream_context_create(['http' => [
+                    'ignore_errors' => true, 'method' => 'POST', 'content' => $body,
+                    'header' => ["Cookie: $cookie", "X-CSRF-Token: $token", 'Content-Type: multipart/form-data; boundary=test'],
+                ]]);
+                $response = file_get_contents($api, false, $context);
+                self::assertStringContainsString(" $status ", http_get_last_response_headers()[0], $response);
+            };
+            $upload('invalid.domains', "@good.example.org\n*.co.uk", 422);
+            self::assertCount(1, $list()['items']);
+            $upload('friends.vcf', "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Alice\r\nEMAIL:alice@new.shop.co.uk\r\nEND:VCARD\r\n");
+            $upload('friends.list', "alice@new.shop.co.uk=Alice\n");
+            $upload('trusted.domains', "@trusted.example.org\n");
+            $upload('backup.json', '[{"value":"old.example.org","scope":"domain","verdict":"gray","enabled":0}]');
+            $rows = $list()['items'];
+            self::assertCount(4, $rows);
+            self::assertSame(0, $rows[0]['enabled']);
+            self::assertEqualsCanonicalizing(['vcf:friends.vcf', 'import:friends.list'], $rows[2]['sources']);
+            $test = ['action' => 'test', 'sender' => 'alice@new.shop.co.uk'];
+            $result = json_decode($this->fetch($api, $cookie, $test, $token), true);
+            self::assertSame([$rows[2]['id'], $rows[3]['id']], $result['matches']);
+            self::assertSame(0, array_sum(array_column($list()['items'], 'hits')));
+        } finally {
+            $worker->stop();
+        }
+    }
+
+    public function testAccountSelectionSeparatesRulesPreviewsAndDecisions(): void
+    {
+        TestMailbox::reset();
+        TestMailbox::deliver('same@example.org', 'First account');
+        $worker = $this->command('continuousCleaner', '--webServerPort=18094');
+        $worker->start();
+        try {
+            $this->waitForSleep($worker);
+            $url = 'http://127.0.0.1:18094/';
+            $cookie = $this->login($url);
+            preg_match('/name="csrf-token" content="([a-f0-9]+)"/', $this->fetch($url, $cookie), $matches);
+            $token = $matches[1];
+            $rules = $url.'backend/rules/';
+            $reviews = $url.'backend/reviews/';
+            $read = fn (string $path) => json_decode($this->fetch($path, $cookie), true, flags: JSON_THROW_ON_ERROR);
+            $first = $read($rules);
+            self::assertCount(1, $first['accounts']);
+            self::assertTrue($first['accounts'][0]['worker']);
+            $db = SqliteStore::open($this->path);
+            $db->query("INSERT INTO accounts(server,port,email,name,imported_at) VALUES('localhost',993,'other@example.test','Other',CURRENT_TIMESTAMP)");
+            $mail = new \ImapCleaner\Mail\Message(new \ImapCleaner\Mail\MailAddress('same@example.org'), '', 'Second account', new DateTimeImmutable());
+            $message = (new \ImapCleaner\Storage\MessageRepository($db, 2))->remember('Review', 1, 1, $mail);
+            (new \ImapCleaner\Storage\ReviewRepository($db, 2))->open($message, 'Other preview');
+            $second = $read($rules.'?account=2');
+            self::assertCount(2, $second['accounts']);
+            self::assertSame(2, $second['account']);
+            $create = ['action' => 'create', 'scope' => 'sender', 'verdict' => 'white', 'value' => 'other@example.org', 'revision' => $second['revision']];
+            $this->fetch($rules.'?account=1', $cookie, $create, $token, 409);
+            $this->fetch($rules.'?account=2', $cookie, $create, $token);
+            self::assertSame([], $read($rules)['items']);
+            self::assertSame(2, $read($rules.'?account=2')['items'][0]['account_id']);
+            $this->fetch($rules.'?account=999', $cookie, expected: 404);
+            $this->fetch($reviews.'?account=abc', $cookie, expected: 404);
+            $queue = $read($reviews.'?account=2');
+            self::assertSame(['Second account'], array_column($queue['items'], 'subject'));
+            $id = $queue['items'][0]['id'];
+            self::assertSame('Other preview', $read($reviews.'?account=2&id='.$id)['preview']);
+            $this->fetch($reviews.'?account=1&id='.$id, $cookie, expected: 409);
+            $payload = ['revision' => $queue['revision'], 'id' => $id, 'choice' => 'black:sender'];
+            $this->fetch($reviews.'?account=1', $cookie, $payload, $token, 409);
+            $this->fetch($reviews.'?account=2', $cookie, $payload, $token);
+            self::assertSame(1, $read($reviews.'?account=2')['queued']);
+            self::assertSame(['First account'], array_column($read($reviews)['items'], 'subject'));
+            self::assertSame([], $read($rules)['items']);
         } finally {
             $worker->stop();
         }

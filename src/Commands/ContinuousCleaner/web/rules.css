@@ -1,0 +1,119 @@
+.rules {
+    padding: 1.4rem clamp(1rem, 2vw, 2rem) 2rem;
+    color: #233346;
+    --edge: #e0e6ed;
+    --blue: #096acf;
+}
+.rules [hidden] { display: none !important; }
+.rl-header, .rl-tools, #rl-test, .rl-foot, #rl-form header, #rl-form footer, .rl-match {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+}
+.rl-header, .rl-foot, #rl-form header, .rl-match { justify-content: space-between; }
+.rl-header h1 { font-size: 1.8rem; margin-bottom: .15rem; }
+.rl-header, .rl-tester { margin-bottom: 1.2rem; }
+.rules .btn { font-size: .92rem; font-weight: 500; min-height: 38px; }
+.rules .btn-primary { background: var(--blue); border-color: var(--blue); }
+.rules .btn-primary:hover { background: #0556aa; }
+.rl-light { color: #364861; background: white; border: 1px solid #d5dee8; }
+.rl-light:hover, .rl-actions button:hover { color: var(--blue); background: #ebf4ff; }
+.rl-tools i, #rl-test i, .rl-pill i { margin-right: .4rem; }
+.rl-tester { padding: 1.15rem; }
+#rl-test label { margin: 0 .45rem 0 0; white-space: nowrap; }
+#rl-test i, .rl-link { color: #096acf; }
+#rl-test input { max-width: 32rem; min-width: 0; }
+#rl-test .btn { padding-inline: 1.3rem; }
+.rl-priority { margin-top: .8rem; }
+.rl-priority strong { margin-right: .4rem; }
+#rl-result { border-top: 1px solid var(--edge); margin-top: 1rem; padding-top: .85rem; }
+.rl-match { padding: .45rem .7rem; font-size: .92rem; border-radius: .35rem; margin-top: .45rem; background: #f5f7fa; }
+.rl-match:first-of-type { background: #eaf4ff; }
+.rl-link { border: 0; background: none; font-weight: 600; padding: 0; }
+.rl-link:hover { text-decoration: underline; }
+.rl-filters { display: grid; grid-template-columns: minmax(12rem,1fr) 8rem 10rem 9rem auto; gap: .65rem; padding: 1rem; }
+.rl-search { margin: 0; position: relative; }
+.rl-search i { position: absolute; left: .85rem; top: .7rem; color: #64748b; }
+.rl-search input { padding-left: 2.4rem; }
+.rl-library .form-control, .rl-library .custom-select { font-size: .92rem; height: 38px; }
+.rl-table { width: 100%; table-layout: fixed; font-size: .94rem; }
+.rl-table th, .rl-table td { border-top: 1px solid var(--edge); padding: .8rem 1rem; }
+.rl-table th { background: #f6f8fb; color: #536479; font-size: .83rem; }
+.rl-table th:first-child { width: 34%; }
+.rl-table th:nth-child(2) { width: 8rem; }
+.rl-table th:last-child { width: 9.5rem; text-align: right; }
+.rl-table td strong, .rl-table small { display: block; }
+.rl-table small, .rl-foot, .rl-source { color: #566578; font-size: .84rem; }
+.rl-table small { margin-top: .18rem; }
+.rl-pill { display: inline-block; font-size: .82rem; padding: .24rem .62rem; border-radius: 2rem; font-weight: 600; }
+.rl-white { color: #116749; background: #dff6ec; }
+.rl-gray { color: #415671; background: #e8eef5; }
+.rl-black { color: #a71d36; background: #ffe8ec; }
+.rl-paused { background: #f8fafc; color: #58677b; }
+.rl-conflict { font-size: .83rem; margin-top: .3rem; color: #975508; }
+.rl-actions { text-align: right; white-space: nowrap; }
+.rl-actions .btn { width: 38px; padding: 0; color: #48617e; }
+.rl-actions .rl-delete:hover { color: #b31d3d; background: #fff0f2; }
+.rl-foot { padding: .75rem 1rem; border-top: 1px solid var(--edge); }
+#rl-dialog { border: 0; border-radius: .7rem; color: inherit; width: min(94vw, 29rem); padding: 1.35rem; box-shadow: 0 16px 70px #14223d29; }
+#rl-dialog::backdrop { background: #14223d77; }
+#rl-form h2 { font-size: 1.35rem; margin: 0; }
+#rl-form label { margin: .85rem 0 .35rem; }
+#rl-form .rq-sub { font-weight: 400; margin-top: .35rem; }
+#rl-form footer { justify-content: flex-end; margin-top: 1.3rem; }
+#rl-info { overflow-wrap: anywhere; margin-top: .85rem; }
+#rl-file { display: block; max-width: 100%; }
+@media (max-width: 1110px) {
+    .rl-filters { grid-template-columns: repeat(3,minmax(0,1fr)) auto; }
+    .rl-search { grid-column: 1/-1; }
+    .rl-table th, .rl-table td { padding-inline: .65rem; }
+    .rl-table th:first-child { width: 30%; }
+}
+@media (max-width: 760px) {
+    .rules { padding: .9rem; }
+    .rl-header, #rl-test { flex-wrap: wrap; }
+    .rl-tools, #rl-test label { width: 100%; }
+    .rl-tools .btn { flex: 1; padding-inline: .15rem; white-space: nowrap; }
+    #rl-test input { flex: 1; max-width: none; }
+    .rl-filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 44px; padding: .8rem; }
+    .rl-search { grid-column: 1/3; }
+    #rl-refresh { grid-row: 1; grid-column: 3; }
+    #rl-status { grid-column: 1/-1; }
+    #rl-type { grid-column: 2/4; }
+    .rl-table, .rl-table tbody { display: block; }
+    .rl-table thead { display: none; }
+    .rl-table tr { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; border-top: 1px solid var(--edge); padding: .95rem; }
+    .rl-table td { border: 0; padding: 0; }
+    .rl-source { grid-column: 1/-1; }
+    .rl-source::before { content: "Source · "; }
+    .rl-hits strong::after { content: " hits"; }
+    .rl-actions { align-self: end; }
+    .rules .btn, .rules input.form-control, .rules select.custom-select { min-height: 44px; }
+    .rl-actions .btn { width: 44px; }
+}
+.rl-match .rl-link { flex: none; white-space: nowrap; }
+.rl-match span { min-width: 0; }
+@media (max-width: 760px) {
+    .rl-match .rl-link { min-height: 44px; padding-inline: .35rem; }
+}
+
+.account-filter {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-bottom: 1.15rem;
+    flex-wrap: wrap;
+}
+.account-filter label { margin: 0; }
+.account-filter select { max-width: 27rem; min-width: 0; flex: 1 1 17rem; }
+.account-filter select:disabled, #rl-target:disabled { background-color: white; color: #233346; }
+.account-filter small { color: #566578; font-size: .85rem; }
+.account-filter .account-waiting, #rl-target-note.account-waiting { color: #89510c; }
+.rl-table th:first-child { width: 25%; }
+.rl-account { font-size: .85rem; }
+@media (max-width: 760px) {
+    .account-filter { gap: .35rem; }
+    .account-filter select { max-width: none; flex-basis: 100%; min-height: 44px; }
+    .rl-account { grid-column: 1/-1; }
+    .rl-account::before { content: "Account · "; }
+}

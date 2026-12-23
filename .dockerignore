@@ -15,3 +15,5 @@ src/Commands/ContinuousCleaner/web/adminlte/
 
 **/*.sqlite
 **/*.sqlite-*
+
+**/imap-cleaner-rules*.json

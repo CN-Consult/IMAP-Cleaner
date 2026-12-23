@@ -28,11 +28,17 @@ final class Classifier
     public function match(MailAddress $address): ?Rule
     {
         // List priority takes precedence over specificity, as in the original CLI.
-        foreach ($this->lists as $list) {
-            if ($rule = $list->match($address)) {
-                return $rule;
-            }
+        foreach ($this->matches($address) as $rule) {
+            return $rule;
         }
         return null;
+    }
+
+    /** @return iterable<Rule> All matches, winner first. */
+    public function matches(MailAddress $address): iterable
+    {
+        foreach ($this->lists as $list) {
+            yield from $list->matches($address);
+        }
     }
 }
