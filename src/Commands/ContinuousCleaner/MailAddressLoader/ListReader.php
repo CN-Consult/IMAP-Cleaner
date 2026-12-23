@@ -33,53 +33,38 @@ class ListReader extends BaseReader
     public function readAddressesFrom(string $_filename): array
     {
         $this->filename = $_filename;
-        $lines = file($_filename);
-        $validLines = array_filter($lines, function ($_line) {
-            $trimmedLine = trim($_line);
-            if (str_starts_with($trimmedLine, "#") || $trimmedLine == "") {
-                return false;
-            }
-            return true;
-        });
-        //var_dump($validLines);
-        //make sure that all lines are trimmed in case there are any whitespace characters at the beginning or end
-        $trimedLines = array_map('trim', $validLines);
-
+        $lines = file($_filename, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if ($lines === false) {
+            throw new \RuntimeException("Cannot read rule file $_filename");
+        }
         $addresses = [];
-        //now try to parse the mail-address
-        foreach ($trimedLines as $trimmedLine) {
-            if (str_contains($trimmedLine, "=")) { //we have a = in the line
-                $exploded = explode("=", $trimmedLine);
-                $addresses[$exploded[0]] = $exploded[1];
+        foreach ($lines as $line) {
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#')) {
+                continue;
+            }
+            $at = strpos($line, '@');
+            $separator = strpos($line, '=', $at === false ? 0 : $at);
+            if ($separator === false) {
+                $addresses[$line] = $line;
             } else {
-                $addresses[$trimmedLine] = $trimmedLine;
+                $addresses[substr($line, 0, $separator)] = substr($line, $separator + 1);
             }
         }
-        //var_dump($addresses);
-
         return $addresses;
-
     }
 
-    /**
-     * Adds an entry to the list as a new line to the end of the filename that the addresses where read from.
-     *
-     * @param string $_entry The list entry that should be added to the list.
-     * @return bool true if the entry could be added successfully, false otherwise.
-     */
+    protected function append(string $rule): void
+    {
+        $line = "\n".$rule;
+        if (file_put_contents($this->filename, $line, FILE_APPEND | LOCK_EX) !== strlen($line)) {
+            throw new \RuntimeException('Failed to persist rule');
+        }
+    }
+
     public function addMailAddress(string $_entry, string $_fullName = ""): bool
     {
-        $listContents = file_get_contents($this->filename);
-        $fullName = $_fullName;
-        if ($fullName == "") {
-            $fullName = $_entry;
-        }
-        $listContents .= "\n$_entry=$fullName";
-        $listLength = strlen($listContents);
-        if (file_put_contents($this->filename, $listContents) == $listLength) {
-            return true;
-        } else {
-            return false;
-        }
+        $this->append($_entry.'='.str_replace(["\r", "\n"], ' ', $_fullName ?: $_entry));
+        return true;
     }
 }

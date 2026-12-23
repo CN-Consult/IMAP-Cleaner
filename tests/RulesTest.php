@@ -19,7 +19,7 @@ final class RulesTest extends TestCase
             $rules->addDomain('*.ads.example.test');
             $loaded = new MailAddressList(new NullOutput());
             $loaded->loadAddressesFromDirectory($dir);
-            foreach (['a@example.test', 'a@news.example.test', 'a@b.c.ads.example.test'] as $address) {
+            foreach (['a@example.test', 'a@news.example.test', 'a@b.c.ads.example.test', 'a@B.C.ADS.EXAMPLE.TEST', 'a@NEWS.EXAMPLE.TEST', 'a@EXAMPLE.TEST'] as $address) {
                 self::assertTrue($loaded->isAddressKnown($address), $address);
             }
             foreach (['b@example.test', 'a@b.news.example.test', 'a@ads.example.test', 'a@badads.example.test'] as $address) {

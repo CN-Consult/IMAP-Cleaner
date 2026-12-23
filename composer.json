@@ -21,7 +21,10 @@
     "ext-imap": "*",
     "ext-mailparse": "*",
     "ext-json": "*",
-    "almasaeed2010/adminlte": "~3.2"
+    "almasaeed2010/adminlte": "~3.2",
+    "directorytree/imapengine": "^1.29",
+    "jeremykendall/php-domain-parser": "^6.5",
+    "symfony/polyfill-intl-idn": "^1.43"
   },
   "autoload": {
     "psr-4": {

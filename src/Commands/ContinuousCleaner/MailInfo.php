@@ -24,82 +24,51 @@ class MailInfo
      */
     public function __construct(\stdClass $_headers)
     {
-        $this->froms = [];
-        //var_dump($_headers);
-
-        $parsedFroms = mailparse_rfc822_parse_addresses($_headers->From);
-        if (isset($_headers->FROM)) {
-            $parsedFroms = array_merge($parsedFroms, mailparse_rfc822_parse_addresses($_headers->FROM));
+        $from = $_headers->From ?? '';
+        if (!is_string($from) || $from === '' || str_contains($from, "\0")) {
+            throw new MailParseException('Missing or invalid From header');
         }
-        if (isset($_headers->from)) {
-            $parsedFroms = array_merge($parsedFroms, mailparse_rfc822_parse_addresses($_headers->from));
+        $parsed = mailparse_rfc822_parse_addresses($from);
+        if (!is_array($parsed) || count($parsed) !== 1 || empty($parsed[0]['address'])) {
+            throw new MailParseException('Expected one sender');
         }
-        if (count($parsedFroms) == 0 || !is_array($parsedFroms)) {
-            //var_dump($_headers);
-            throw new MailParseException("From '$_headers->From' is not parseable!");
+        try {
+            $address = DomainRules::address($parsed[0]['address']);
+        } catch (\InvalidArgumentException) {
+            throw new MailParseException('Invalid sender');
         }
-        foreach ($parsedFroms as $parsedFrom) {
-            $displayParts = imap_mime_header_decode($parsedFrom["display"]);
-            $displayName = "";
-            foreach ($displayParts as $displayPart) {
-                $displayName .= $displayPart->text;
-            }
-
-            $this->froms[] = ["name" => $displayName,
-                            "address" => $parsedFrom["address"]];
+        if (!filter_var($address, FILTER_VALIDATE_EMAIL, FILTER_FLAG_EMAIL_UNICODE)) {
+            throw new MailParseException('Invalid sender');
         }
-
-        $this->fromString = implode(", ", array_map(function ($from) {
-            if ($from["name"] == $from["address"]) {
-                return $from["address"];
-            } else {
-                return $from["name"]." (".$from["address"].")";
-            }
-        }, $this->froms));
-
-        $this->fromStringFormatted = implode(", ", array_map(function ($from) {
-            if ($from["name"] == $from["address"]) {
-                return $from["address"];
-            } else {
-                return $from["name"]." (<info>".$from["address"]."</info>)";
-            }
-        }, $this->froms));
-
-
-        $subjectParts = imap_mime_header_decode($_headers->Subject);
-        foreach ($subjectParts as $subjectPart) {
-            $this->subject .= $subjectPart->text;
-        }
-        if (!$this->subject) {
-            $this->subject = "";
-        }
-        if (isset($_headers->Date)) {
-            $formatsToTry[] = DateTime::RFC2822;
-            $formatsToTry[] = DateTime::RFC2822." (e)";
-            $formatsToTry[] = DateTime::RFC2822." #CEST#";
-            $formatsToTry[] = "d M Y H:i:s O"; //29 Jun 2023 22:50:23 -0000
-            $formatsToTry[] = DateTime::RFC2822."*";
-            foreach ($formatsToTry as $format) {
-                $dateTime = DateTimeImmutable::createFromFormat($format, $_headers->Date);
-                if ($dateTime instanceof DateTimeImmutable) {
-                    $this->dateTime = $dateTime;
+        $name = self::decode($parsed[0]['display'] ?? '');
+        $this->froms = [['address' => $address, 'name' => $name]];
+        $this->fromString = !$name || $name === $address ? $address : "$name ($address)";
+        $this->fromStringFormatted = \Symfony\Component\Console\Formatter\OutputFormatter::escape($this->fromString);
+        $this->subject = self::decode($_headers->Subject ?? '');
+        $this->dateTime = new DateTimeImmutable();
+        $date = $_headers->Date ?? '';
+        if (is_string($date) && $date !== '' && !str_contains($date, "\0")) {
+            foreach ([DATE_RFC2822.'*', 'd M Y H:i:s O*'] as $format) {
+                $parsedDate = DateTimeImmutable::createFromFormat($format, $date);
+                if ($parsedDate && !DateTimeImmutable::getLastErrors()) {
+                    $this->dateTime = $parsedDate;
                     break;
                 }
             }
-            if (!($this->dateTime instanceof DateTimeImmutable)) {
-                var_dump($_headers);
-                throw new MailParseException("Could not parse Date from email. Date was: $_headers->Date");
-            }
-        } else {
-            $this->dateTime = new DateTimeImmutable();
         }
-
-
     }
 
-    public function __toString()
+    private static function decode(string $value): string
     {
-        return "Mail <fg=blue>$this->subject</fg=blue> from $this->fromStringFormatted";
+        $parts = imap_mime_header_decode(str_replace("\0", '', $value));
+        $text = $parts ? implode('', array_column($parts, 'text')) : $value;
+        return preg_replace('/[\x00-\x1f\x7f]/', ' ', $text);
+    }
+
+    public function __toString(): string
+    {
+        $subject = \Symfony\Component\Console\Formatter\OutputFormatter::escape($this->subject);
+        return "Mail <fg=blue>$subject</fg=blue> from $this->fromStringFormatted";
     }
 
     /**

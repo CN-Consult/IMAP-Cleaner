@@ -43,3 +43,15 @@
         background-position: 100% 0;
     }
 }
+
+#dashboardStatus .info-box-content {
+    min-width: 0;
+    line-height: 1.4;
+}
+
+#dashboardStatus .info-box-text,
+#dashboardStatus .info-box-number,
+#dashboardStatus small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

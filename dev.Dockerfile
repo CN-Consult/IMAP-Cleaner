@@ -26,6 +26,7 @@ WORKDIR /app
 COPY composer.json composer.lock ./
 RUN composer validate --strict && composer install --no-interaction --no-progress --prefer-dist
 COPY imap-cleaner.php ./
+COPY resources/ resources/
 COPY src/ src/
 COPY tests/ tests/
 COPY phpstan.neon .php-cs-fixer.dist.php ./

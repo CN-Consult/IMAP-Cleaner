@@ -4,15 +4,14 @@ namespace ImapCleaner\Commands;
 
 use ImapCleaner\Commands\ContinuousCleaner\AccountConfiguration;
 use ImapCleaner\Commands\ContinuousCleaner\Account;
-use ImapCleaner\Commands\ContinuousCleaner\StatsDB\Database;
+use ImapCleaner\Commands\ContinuousCleaner\WorkerQuestionHelper;
 use ImapCleaner\Commands\ContinuousCleaner\StatsDB\Factory;
 use ImapCleaner\Commands\ContinuousCleaner\StatusTracker;
 use ImapCleaner\Commands\ContinuousCleaner\Webserver;
-use Symfony\Component\Console\Input\InputArgument;
+use DirectoryTree\ImapEngine\Exceptions\ImapConnectionException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
-use Symfony\Component\Process\Process;
 
 #[\Symfony\Component\Console\Attribute\AsCommand('mailbox:continuousCleaner')]
 class ContinuousCleanerCommand extends BaseImapCommand
@@ -29,7 +28,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
         $this->addOption("spamTargetFolder", null, InputOption::VALUE_REQUIRED, "The IMAP target folder where unknown and blacklisted mails should be moved to.");
         $this->addOption("graylistTargetFolder", null, InputOption::VALUE_REQUIRED, "The IMAP target folder where graylisted mails should be moved to.");
         $this->addOption("interactive", "i", InputOption::VALUE_NONE, "If the continous cleaner should run in interactive mode and ask what it should do with unknown mails");
-        $this->addOption("dryMode", null, InputOption::VALUE_NONE, "If dry-mode is activated, no mails are moved");
+        $this->addOption("dryMode", null, InputOption::VALUE_NONE, "Read only. Do not change messages, rules or counters");
     }
 
     public function execute(InputInterface $_input, OutputInterface $_output): int
@@ -44,27 +43,31 @@ class ContinuousCleanerCommand extends BaseImapCommand
         $statsDB = Factory::create($accountConfiguration->emailAddress);
         $mainAccount = new Account($accountConfiguration, $statsDB, $_input, $_output);
 
-        $accounts = [$mainAccount];
-        //TODO: Load other accounts from the config
-
-        $statusTracker->setAccounts($accounts);
-
-
+        $statusTracker->setAccounts([$mainAccount]);
         $webServer = new Webserver($_input->getOption("webServerPort"), $_output);
         $webServer->start();
+        $helper = new WorkerQuestionHelper($statusTracker);
+        $retry = 2;
         for (;;) {
-            $statusTracker->updateStatus();
-            $webServer->updateOutput();
-            foreach ($accounts as $account) {
-                if ($account->isCleanupNeeded()) {
-                    $account->doCleanup($statusTracker, $this->getHelper('question'), $interactive, $dryMode);
-                }
-                $statusTracker->updateStatus();
+            try {
+                $mainAccount->doCleanup($statusTracker, $helper, $interactive, $dryMode);
+                $retry = 2;
+                $wait = $sleepTime;
+                $statusTracker->schedule($wait, 'idle');
+            } catch (\Symfony\Component\Console\Exception\MissingInputException $e) {
+                throw $e;
+            } catch (\Exception $e) {
+                $wait = $retry;
+                $retry = min(60, $retry * 2);
+                $statusTracker->schedule($wait, $e instanceof ImapConnectionException ? 'reconnecting' : 'retrying');
+                $_output->writeln("Scan failed: ".$e->getMessage().". Retrying in $wait seconds.", OutputInterface::OUTPUT_RAW);
             }
-            $_output->writeln("Sleeping $sleepTime seconds before continuing.");
-            sleep($sleepTime);
+            $_output->writeln("Sleeping $wait seconds before continuing.");
+            for ($second = 0; $second < $wait; $second++) {
+                $webServer->updateOutput();
+                sleep(1);
+                $statusTracker->heartbeat();
+            }
         }
-
     }
-
 }

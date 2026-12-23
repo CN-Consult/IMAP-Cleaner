@@ -43,61 +43,40 @@ class CleanupMailboxCommand extends BaseImapCommand
         $mailbox = $_input->getArgument("mailbox");
 
 
-        $mailboxIdentifier = "{" . $server . ":" . $port . "/imap/ssl}$mailbox";
-        $_output->write("Logging in... ");
-        $imap = imap_open($mailboxIdentifier, $email, $password);
-        if ($imap) {
-            $_output->writeln("<info>Ok</info>");
-            $now = time();
-            $deleteBeforeDate = strtotime("- ".$_input->getOption("age"), $now);
-            if ($deleteBeforeDate < $now) {
-                $totalCount = imap_num_msg($imap);
-                $oldMessages = imap_search($imap, "BEFORE ". date("d-M-Y", $deleteBeforeDate), SE_UID);
-                if (is_array($oldMessages)) {
-                    $numDeleteMessages = count($oldMessages);
-                    if ($_output->isVerbose()) {
-                        $_output->writeln("Found <info>$numDeleteMessages</info> old Messages in mailbox <info>$mailbox</info>!");
-                    }
+        $cutoff = strtotime('- '.$_input->getOption('age'));
+        if (!$cutoff || $cutoff >= time()) {
+            $_output->writeln('<error>Invalid age. Refusing deletion.</error>');
+            return self::INVALID;
+        }
 
-                    /** @var \Symfony\Component\Console\Helper\QuestionHelper $helper */
-                    $helper = $this->getHelper('question');
-                    $confirmation = new ConfirmationQuestion("Do you want to continue and delete <info>" . count($oldMessages) . "</info> of <info>$totalCount</info> mails in <info>$mailbox</info> that are older than <info>" . date("Y-m-d", $deleteBeforeDate) . "</info>?\n<fg=red>This action is destructive and cannot be undone!</fg=red> Are you sure? ", false);
-                    if ($helper->ask($_input, $_output, $confirmation)) {
-                        $_output->writeln("Deleting!");
-                        $progressBar = new ProgressBar($_output, $numDeleteMessages);
-                        $progressBar->setFormat("very_verbose");
-                        // Search results need not be consecutive or ordered by date.
-                        foreach (array_chunk($oldMessages, 100) as $uids) {
-                            if (!imap_delete($imap, implode(',', $uids), FT_UID)) {
-                                throw new \RuntimeException('Failed to flag messages for deletion.');
-                            }
-                            $progressBar->advance(count($uids));
-                        }
-
-                        $progressBar->finish();
-                        $_output->write("\nExpunging marked mails... ");
-                        if (!imap_expunge($imap)) {
-                            throw new \RuntimeException("Could not expunge messages.");
-                        }
-                        $_output->writeln("<info>Ok</info>");
-                        imap_close($imap);
-                        $_output->writeln("Finished! Deleted <fg=red>$numDeleteMessages</fg=red> old Messages!");
-
-                        return 0;
-                    } else {
-                        $_output->writeln("Ok, not doing anything!");
-                    }
-                    return 0;
-                } else {
-                    $_output->writeln("Could not find any messages that are older than <info>" . date("Y-m-d", $deleteBeforeDate) . "</info>");
-                }
-            } else {
-                $_output->writeln("Refusing to delete all messages in folder!");
+        try {
+            $imap = ContinuousCleaner\MailboxSession::open($server, (int) $port, $email, $password, $mailbox);
+            $date = date('d-M-Y', $cutoff);
+            $uids = $imap->findUids(['UNDELETED', 'BEFORE', $date]);
+            $count = count($uids);
+            if (!$count) {
+                $_output->writeln("No messages before $date.");
+                return self::SUCCESS;
             }
 
-        } else {
-            $_output->writeln("Failed connecting to $server:$port!");
+            /** @var \Symfony\Component\Console\Helper\QuestionHelper $helper */
+            $helper = $this->getHelper('question');
+            $confirmation = new ConfirmationQuestion("Permanently delete $count messages in $mailbox before $date? [y/N] ", false);
+            if (!$helper->ask($_input, $_output, $confirmation)) {
+                return self::SUCCESS;
+            }
+            $progress = new ProgressBar($_output, $count);
+            foreach (array_chunk($uids, 100) as $batch) {
+                $imap->deleteBatch($batch);
+                $progress->advance(count($batch));
+            }
+            $progress->finish();
+            $_output->writeln("\nDeleted $count messages.");
+            return self::SUCCESS;
+        } finally {
+            if (isset($imap)) {
+                $imap->disconnect();
+            }
         }
-        return 1;
     }
 }

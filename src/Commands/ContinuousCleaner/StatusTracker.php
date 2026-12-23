@@ -22,7 +22,9 @@ class StatusTracker
         $this->startTime = time();
         $this->lastUpdateTime = 0;
         //update the status directly at the beginning so that we have the correct data
-        $this->updateStatus();
+        $this->status->lastSuccessfulScan = null;
+        $this->status->nextScan = null;
+        $this->updateStatus('starting');
     }
 
     /**
@@ -40,41 +42,51 @@ class StatusTracker
         $this->saveStatus();
     }
 
-    /**
-     * Updates the status.
-     * \b Note: The status is only really updated once a second, so you are free to call this method as oftehn as you like.
-     * @param string $_status A status-string what the process is currently doing.
-     * @return void
-     */
-    public function updateStatus($_status = "idle")
+    public function schedule(int $seconds, string $state): void
     {
-        $currentTime = microtime(true);
-        $timeSinceLastUpdate = $currentTime - $this->lastUpdateTime;
-        if ($timeSinceLastUpdate > 1) {
-            $this->status->timestamp = time();
-            $this->status->memUsage = memory_get_usage(true);
-            $this->status->memUsageHuman = $this->bytes2HumanString($this->status->memUsage);
-            $this->status->memUsageHistory[] = $this->status->memUsage;
-            if (count($this->status->memUsageHistory) > 100) {
-                array_shift($this->status->memUsageHistory);
-            }
-            $this->status->status = $_status;
-            $this->status->runtimeSecs = time() - $this->startTime;
-            $this->status->runtimeHuman = $this->secs2HumanString($this->status->runtimeSecs);
-
-            $this->saveStatus();
-            $this->lastUpdateTime = $currentTime;
+        $now = time();
+        if ($state === 'idle') {
+            $this->status->lastSuccessfulScan = $now;
         }
-
+        $this->status->nextScan = $now + $seconds;
+        $this->updateStatus($state);
     }
 
-    /**
-     * Saves the status to the statusfile-
-     * @return void
-     */
-    private function saveStatus()
+    public function updateStatus(string $state): void
     {
-        file_put_contents($this->savePath, json_encode($this->status));
+        if (($this->status->status ?? null) === $state) {
+            $this->heartbeat();
+            return;
+        }
+        if (!in_array($state, ['idle', 'reconnecting', 'retrying'], true)) {
+            $this->status->nextScan = null;
+        }
+        $this->status->status = $state;
+        $this->heartbeat(true);
+    }
+
+    public function heartbeat(bool $force = false): void
+    {
+        $now = time();
+        if (!$force && $this->lastUpdateTime === $now) {
+            return;
+        }
+        $this->status->timestamp = $now;
+        $this->status->memUsage = memory_get_usage(true);
+        $this->status->memUsageHuman = $this->bytes2HumanString($this->status->memUsage);
+        $this->status->runtimeSecs = $now - $this->startTime;
+        $this->status->runtimeHuman = $this->secs2HumanString($this->status->runtimeSecs);
+        $this->saveStatus();
+        $this->lastUpdateTime = $now;
+    }
+
+    private function saveStatus(): void
+    {
+        $temp = $this->savePath.'.tmp';
+        $json = json_encode($this->status, JSON_THROW_ON_ERROR);
+        if (file_put_contents($temp, $json) !== strlen($json) || !rename($temp, $this->savePath)) {
+            throw new \RuntimeException('Cannot write worker status');
+        }
     }
 
     /**

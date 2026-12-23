@@ -140,13 +140,6 @@ class MonthData implements JsonSerializable
         $this->days[$dateKey] ??= $this->zeroTemplate;
 
         if ($_uniqueValueIdentifier) { //we have a unique value identifier that we need to track and only increment the sum if, it is a new one
-            if (!isset($this->days[$dateKey][$_valueName."_values"])) { //we get a first unique request for this month, we must fix the existing data!
-                $this->days[$dateKey][$_valueName."_values"] = array();
-                $this->sums[$_valueName] = 0;
-                foreach ($this->days as $loopDateKey => $dayData) {
-                    $dayData[$_valueName] = 0;
-                }
-            }
             if (!isset($this->days[$dateKey][$_valueName."_values"][$_uniqueValueIdentifier])) {  //we found a new one!
                 $this->days[$dateKey][$_valueName."_values"][$_uniqueValueIdentifier] = 1;
                 $this->days[$dateKey][$_valueName] += $_amount;

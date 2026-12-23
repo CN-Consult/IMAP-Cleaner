@@ -166,7 +166,9 @@ scratch. This page gets rid of all links and provides the needed markup only.
                             <span class="info-box-icon bg-success elevation-1"><i class="fas fa-heartbeat"></i></span>
                             <div class="info-box-content">
                                 <span class="info-box-text">Inbox Cleaner Health</span>
-                                <span class="info-box-number skeleton-loader" style="height:28px"></span>
+                                <span class="info-box-number skeleton-loader"></span>
+                                <small class="worker-state"></small>
+                                <small class="last-scan"></small>
                             </div>
                         </div>
                     </div>

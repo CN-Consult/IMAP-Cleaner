@@ -1,36 +1,39 @@
 
 var currentUpdateInterval = null;
 
-function updateDashboard()
-{
-    //console.log("Updating dashboard...");
+function showHealth(health, state, lastScan) {
+    const box = $("#dashboardStatus");
+    const color = health === "healthy" ? "success" : health === "warning" ? "warning" : "danger";
+    box.find(".info-box-icon").removeClass("bg-danger bg-warning bg-success").addClass("bg-" + color);
+    box.find(".info-box-number").text(health.toUpperCase());
+    box.find(".worker-state").text(state);
+    box.find(".last-scan").text(lastScan);
+}
+
+function updateDashboard() {
     $.ajax({
         url: "backend/status/",
-        dataType: "json"
-    }).done(function(_data) {
-        //console.log("Status loaded:",_data);
-        $("#dashboardNumberOfAccounts").html(_data.numAccounts);
-        if (_data.memUsage < 701943040) $("#dashboardMemoryUsage .info-box-icon").removeClass(["bg-danger","bg-warning","bg-success"]).addClass("bg-success");
-        else if (_data.memUsage < 151943040) $("#dashboardMemoryUsage .info-box-icon").removeClass(["bg-danger","bg-warning","bg-success"]).addClass("bg-warning");
-        else $("#dashboardMemoryUsage .info-box-icon").removeClass(["bg-danger","bg-warning","bg-success"]).addClass("bg-danger");
-        $("#dashboardMemoryUsage .info-box-number").html(_data.memUsageHuman);
-        $("#dashboardRuntime").html(_data.runtimeHuman);
-        //update the status with colors
-        if (Date.now()/1000-_data.timestamp > 10)
-        { //status is busy
-            $("#dashboardStatus .info-box-icon").removeClass(["bg-danger","bg-warning","bg-success"]).addClass("bg-danger");
-            $("#dashboardStatus .info-box-number").html("NOT RESPONDING <small>("+_data.status+")</small>");
+        dataType: "json",
+        timeout: 3000
+    }).done(function(data) {
+        $("#dashboardNumberOfAccounts").text(data.numAccounts);
+        $("#dashboardMemoryUsage .info-box-icon").removeClass("bg-danger bg-warning bg-success")
+            .addClass(data.memUsage < 151943040 ? "bg-success" : data.memUsage < 701943040 ? "bg-warning" : "bg-danger");
+        $("#dashboardMemoryUsage .info-box-number").text(data.memUsageHuman);
+        $("#dashboardRuntime").text(data.runtimeHuman);
+
+        let state = data.status.charAt(0).toUpperCase() + data.status.slice(1);
+        if (data.health === "not responding") {
+            state = "Last heartbeat " + (data.serverTime - data.timestamp) + "s ago";
+        } else if (data.nextScan !== null) {
+            const countdown = Math.max(0, data.nextScan - data.serverTime);
+            state += (data.status === "idle" ? " · Next scan in " : " · Retry in ") + countdown + "s";
         }
-        else if (Date.now()/1000-_data.timestamp > 5)
-        { //status is busy
-            $("#dashboardStatus .info-box-icon").removeClass(["bg-danger","bg-warning","bg-success"]).addClass("bg-warning");
-            $("#dashboardStatus .info-box-number").html("BUSY <small>("+_data.status+")</small>");
-        }
-        else
-        {
-            $("#dashboardStatus .info-box-icon").removeClass(["bg-danger","bg-warning","bg-success"]).addClass("bg-success");
-            $("#dashboardStatus .info-box-number").html("GOOD <small>("+_data.status+")</small>");
-        }
+        const lastScan = data.lastSuccessfulScan === null ? "No successful scan yet"
+            : "Last successful scan " + (data.serverTime - data.lastSuccessfulScan) + "s ago";
+        showHealth(data.health, state, lastScan);
+    }).fail(function() {
+        showHealth("unavailable", "Cannot reach dashboard API", "");
     });
 }
 

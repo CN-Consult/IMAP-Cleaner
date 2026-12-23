@@ -11,8 +11,6 @@
 
 namespace ImapCleaner\Commands;
 
-use ImapCleaner\DefaultParameterAdder;
-use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -46,38 +44,36 @@ class ListMailBoxesCommand extends BaseImapCommand
 
         $mailboxIdentifier = "{" . $server . ":" . $port . "/imap/ssl}";
         $_output->write("Logging in... ");
-        $imap = imap_open($mailboxIdentifier, $email, $password);
-        if ($imap) {
-            $_output->writeln("Ok");
-
-            $_output->write("Fetching mailboxes ... ");
-            $mailboxes = imap_getmailboxes($imap, $mailboxIdentifier, "*");
-            $_output->writeln("Ok");
-            $_output->writeln("These are your mailboxes:");
-            foreach ($mailboxes as $mailbox) {
-                //var_dump($mailbox);
-                if (isset($mailbox->name)) {
-                    $numEmails = "";
-                    if ($doCounts) { //we should count, so use imap_reopen and num_msg to count the mails in the box
-                        $numEmails = " (Unknown)";
-                        if (imap_reopen($imap, $mailbox->name)) {
-                            try {
-                                $numEmails = " (" . imap_num_msg($imap) . ")";
-                            } catch (\Exception $e) {
-
-                            }
-                        }
-                    }
-                    $name = str_replace($mailboxIdentifier, "", $mailbox->name);
-                    $_output->writeln(" - $name".$numEmails);
-                }
-            }
-
-            return 0;
-
-        } else {
+        $imap = imap_open($mailboxIdentifier, $email, $password, OP_HALFOPEN | OP_READONLY, 1);
+        if (!$imap) {
             $_output->writeln("Failed connecting to $server:$port!");
+            return self::FAILURE;
         }
-        return 1;
+        try {
+            $mailboxes = imap_getmailboxes($imap, $mailboxIdentifier, "*");
+            if ($mailboxes === false) {
+                $_output->writeln("Unable to list folders: ".imap_last_error(), OutputInterface::OUTPUT_RAW);
+                return self::FAILURE;
+            }
+            $_output->writeln("These are your mailboxes:");
+            $result = self::SUCCESS;
+            foreach ($mailboxes as $mailbox) {
+                $name = str_replace($mailboxIdentifier, "", $mailbox->name);
+                $count = '';
+                if ($doCounts && !($mailbox->attributes & LATT_NOSELECT)) {
+                    $status = imap_status($imap, $mailbox->name, SA_MESSAGES);
+                    if ($status === false) {
+                        $result = self::FAILURE;
+                        $count = ' (count unavailable)';
+                    } else {
+                        $count = " ($status->messages)";
+                    }
+                }
+                $_output->writeln(" - $name$count", OutputInterface::OUTPUT_RAW);
+            }
+            return $result;
+        } finally {
+            imap_close($imap);
+        }
     }
 }

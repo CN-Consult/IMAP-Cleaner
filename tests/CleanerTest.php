@@ -1,5 +1,6 @@
 <?php
 
+use ImapCleaner\Commands\ContinuousCleaner\StatsDB\Factory;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
@@ -53,6 +54,137 @@ final class CleanerTest extends TestCase
         }
     }
 
+    private function runScan(int $port, ?string $input = null, string ...$options): void
+    {
+        $worker = $this->command('continuousCleaner', '--webServerPort='.$port, ...$options);
+        $worker->setInput($input)->start();
+        try {
+            $this->waitForSleep($worker);
+            self::assertStringNotContainsString('Scan failed', $worker->getOutput());
+        } finally {
+            $worker->stop();
+        }
+    }
+
+    private function waitForSleep(Process $worker): void
+    {
+        self::assertTrue($worker->waitUntil(static fn ($type, $buffer) => str_contains($buffer, 'Sleeping')), $worker->getErrorOutput().$worker->getOutput());
+    }
+
+    private function markDeleted(): void
+    {
+        TestMailbox::deliver('foreign@example.test', 'Marked elsewhere', '-3 years');
+        $imap = TestMailbox::connect();
+        self::assertTrue(imap_delete($imap, '1'));
+        imap_close($imap);
+    }
+
+    private function assertForeignFlagPreserved(): void
+    {
+        self::assertSame(['Marked elsewhere'], TestMailbox::subjects('INBOX'));
+        $imap = TestMailbox::connect();
+        self::assertSame([1], imap_search($imap, 'DELETED'));
+        imap_close($imap);
+    }
+
+    public function testForeignFlagsSurviveCleanupAndMove(): void
+    {
+        TestMailbox::reset();
+        $this->markDeleted();
+        TestMailbox::deliver('old@example.test', 'Delete', '-2 years');
+        $this->command('cleanup', TestMailbox::USER, 'INBOX')->setInput("yes\n")->mustRun();
+        $this->assertForeignFlagPreserved();
+        TestMailbox::deliver('fresh@example.test', 'New');
+        $this->runScan(18082);
+        $this->assertForeignFlagPreserved();
+        self::assertSame(['New'], TestMailbox::subjects('Review'));
+    }
+
+    public function testInteractiveDryRunLeavesRulesFlagsAndStatsUntouched(): void
+    {
+        TestMailbox::reset();
+        $this->markDeleted();
+        TestMailbox::deliver('new@a.shop.co.uk', 'Unseen');
+        unlink('config/blacklist/dynamic.domains');
+        $this->runScan(18083, "0\n", '--dryMode', '-i');
+        self::assertFileDoesNotExist('config/blacklist/dynamic.domains');
+        self::assertSame([], glob('data/statsDB/'.TestMailbox::USER.'/*.json'));
+        self::assertSame(['Marked elsewhere', 'Unseen'], TestMailbox::subjects('INBOX'));
+        self::assertSame([], TestMailbox::subjects('Spam'));
+        $imap = TestMailbox::connect();
+        self::assertSame([1], imap_search($imap, 'DELETED'));
+        self::assertSame([1, 2], imap_search($imap, 'UNSEEN'));
+        imap_close($imap);
+    }
+
+    public function testWildcardMovesCurrentAndRemainingMessages(): void
+    {
+        TestMailbox::reset();
+        TestMailbox::deliver('a@x.shop.co.uk', 'One');
+        TestMailbox::deliver('b@a.b.shop.co.uk', 'Two');
+        $this->runScan(18084, "0\n", '--interactive');
+        self::assertSame('*.shop.co.uk', trim(file_get_contents('config/blacklist/dynamic.domains')));
+        self::assertSame([], TestMailbox::subjects('INBOX'));
+        self::assertEqualsCanonicalizing(['One', 'Two'], TestMailbox::subjects('Spam'));
+    }
+
+    public function testMalformedHeadersGoToReviewAndScanContinues(): void
+    {
+        TestMailbox::reset();
+        $imap = TestMailbox::connect();
+        self::assertTrue(imap_append($imap, '{localhost:993/imap/ssl}INBOX', "Subject: No address\r\n\r\nBody"));
+        imap_close($imap);
+        TestMailbox::deliver('ok@example.test', 'Valid');
+        $this->runScan(18085);
+        self::assertEqualsCanonicalizing(['Valid', 'No address'], TestMailbox::subjects('Review'));
+        self::assertSame([], TestMailbox::subjects('Spam'));
+    }
+
+    public function testFailedMoveDoesNotCountOrRemoveMail(): void
+    {
+        TestMailbox::reset();
+        TestMailbox::deliver('new@unknown.example', 'Preserve me');
+        $imap = TestMailbox::connect();
+        self::assertTrue(imap_deletemailbox($imap, '{localhost:993/imap/ssl}Review'));
+        imap_close($imap);
+        $worker = $this->command('continuousCleaner', '--webServerPort=18087');
+        $worker->start();
+        try {
+            $this->waitForSleep($worker);
+            self::assertStringContainsString('Scan failed', $worker->getOutput());
+            self::assertSame(['Preserve me'], TestMailbox::subjects('INBOX'));
+            self::assertSame([], glob('data/statsDB/'.TestMailbox::USER.'/*.json'));
+            self::assertSame('retrying', json_decode(file_get_contents('data/status.json'))->status);
+        } finally {
+            $worker->stop();
+        }
+    }
+
+    public function testServerOutageAndRecovery(): void
+    {
+        TestMailbox::seed();
+        $server = ['dovecot', '-c', '/app/tests/dovecot.conf'];
+        (new Process([...$server, 'stop']))->mustRun();
+        $worker = $this->command('continuousCleaner', '--webServerPort=18086');
+        $worker->start();
+        $offline = true;
+        try {
+            $this->waitForSleep($worker);
+            self::assertStringContainsString('Scan failed', $worker->getOutput());
+            self::assertSame('reconnecting', json_decode(file_get_contents('data/status.json'))->status);
+            (new Process($server))->mustRun();
+            $offline = false;
+            $this->waitForSleep($worker);
+            self::assertSame('idle', json_decode(file_get_contents('data/status.json'))->status);
+            self::assertSame(['Offer'], TestMailbox::subjects('Spam'));
+        } finally {
+            $worker->stop();
+            if ($offline) {
+                (new Process($server))->mustRun();
+            }
+        }
+    }
+
     public function testContinuousCleanerAndDashboard(): void
     {
         TestMailbox::seed();
@@ -71,6 +203,17 @@ final class CleanerTest extends TestCase
             self::assertStringContainsString(TestMailbox::USER, file_get_contents($url));
             $status = json_decode(file_get_contents($url.'backend/status/'), true, flags: JSON_THROW_ON_ERROR);
             self::assertSame(TestMailbox::USER, $status['accounts'][0]['email']);
+            self::assertSame('healthy', $status['health']);
+            self::assertSame('idle', $status['status']);
+            self::assertSame(20, $status['nextScan'] - $status['lastSuccessfulScan']);
+            sleep(2);
+            $updated = json_decode(file_get_contents($url.'backend/status/'), true, flags: JSON_THROW_ON_ERROR);
+            self::assertGreaterThan($status['timestamp'], $updated['timestamp']);
+            self::assertSame($status['nextScan'], $updated['nextScan']);
+            $db = Factory::create(TestMailbox::USER);
+            $db->incrementValue('mails_blacklisted', new DateTimeImmutable('2024-02-29'), 7);
+            $year = json_decode(file_get_contents($url.'backend/stats/year/?year=2024'), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame(7, $year['mails_blacklisted'][1]);
             foreach (['adminlte/css/adminlte.min.css', 'adminlte/js/adminlte.min.js', 'external/chart.min.js'] as $asset) {
                 self::assertNotEmpty(file_get_contents($url.$asset));
             }

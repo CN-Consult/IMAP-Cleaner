@@ -25,9 +25,6 @@ class Database
     {
         $this->dataDir = $_dataDir;
         $this->writeEveryNth = $_writeEveryNth;
-        if (!is_dir($_dataDir)) {
-            mkdir($_dataDir, 0777, true);
-        }
 
     }
 
@@ -49,6 +46,9 @@ class Database
      */
     public function incrementValue(string $_valueName, DateTimeImmutable $_date, int $_amount = 1, $_uniqueValueIdentifier = null)
     {
+        if (!is_dir($this->dataDir) && !mkdir($this->dataDir, 0755, true)) {
+            throw new \RuntimeException('Cannot create stats directory');
+        }
         $monthIndex = $_date->format("Y-m");
         $this->makeSureMonthExists($monthIndex);
         $this->monthDatas[$monthIndex]->incrementValue($_valueName, $_date, $_amount, $_uniqueValueIdentifier);
@@ -111,8 +111,8 @@ class Database
                         throw new \Exception("Stats data is empty!");
                     }
                     $saveFilename = $this->dataDir."/".$monthData->getMonth().".json";
-                    $bytesWritten = file_put_contents($saveFilename, $jsonData);
-                    if ($bytesWritten != strlen($jsonData)) {
+                    $bytesWritten = file_put_contents($saveFilename.".tmp", $jsonData);
+                    if ($bytesWritten !== strlen($jsonData) || !rename($saveFilename.".tmp", $saveFilename)) {
                         throw new \RuntimeException("Could not write StatsDB to disk. Disk full?");
                     }
                 }

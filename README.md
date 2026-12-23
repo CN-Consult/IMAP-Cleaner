@@ -38,25 +38,43 @@ Rebuild after editing files. With local PHP 8.5 and dependencies installed,
 `composer format` applies PSR-12 to the working tree. Changes made inside
 a disposable container disappear when it exits.
 
-The current commands use the PHP IMAP API for folder access, UID searches
-and moves. We retain PECL imap for the compatibility tests. Its dependency on
-the older UW c-client library is a reason to revisit the adapter in
-[step 3](ROADMAP.md). The root production Dockerfile still targets PHP 7.3
+The worker uses IMAPEngine over verified TLS for UID operations. It needs
+IMAP MOVE to move mail. Age-based cleanup requires UIDPLUS for targeted
+UID EXPUNGE. IMAP4rev2 includes both features. Missing capabilities stop
+the corresponding operation. PECL imap is still used for folder listing,
+MIME decoding and test setup.
+
+The root production Dockerfile still targets PHP 7.3
 and cannot build this development version. See [the roadmap](ROADMAP.md).
 
 ## CLI commands
 
 - `mailbox:list` lists folders and message counts.
 - `mailbox:cleanup <email> <mailbox> --age="1 year"` deletes older messages
-  after confirmation. Use only a test mailbox until step 2 is complete.
+  after confirmation. Messages already marked for deletion are excluded.
 - `mailbox:continuousCleaner` monitors unread messages.
 
 ## Continuous cleaner (experimental)
 
 The `mailbox:continuousCleaner` command monitors one account. It starts a local
 dashboard on port 8080. The dashboard has no authentication. Keep it private.
-Use a test mailbox only. Even `--dryMode` currently expunges messages already
-marked for deletion when the IMAP connection closes.
+Start with `--dryMode` to examine unread messages without changing mail,
+learned rules or statistics. Runtime status is still written. A successful
+read-only scan does not verify write permission or destination folders.
+
+The dashboard reports worker health separately from its current activity.
+During the 20-second polling pause the heartbeat continues every second.
+After a failed scan the worker retries after 2, 4, 8, 16, 32 and then 60
+seconds. Check the console for the failed operation. A heartbeat older
+than 10 seconds is shown as unresponsive. A dashboard API failure has
+its own unavailable state.
+
+Ambiguous or missing senders go to the review folder. Domains are normalized
+to lowercase ASCII. Wildcards only match subdomains at label boundaries.
+The bundled [Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat)
+includes private suffixes. Replace `resources/public_suffix_list.dat` from
+that URL and rerun the tests to refresh it. Existing unsafe wildcard rules
+are ignored without editing the original files.
 
 For a fresh checkout, install the PHP extensions listed in `composer.json`,
 then prepare the local directories from the project root.
