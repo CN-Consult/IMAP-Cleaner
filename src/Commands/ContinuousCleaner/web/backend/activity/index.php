@@ -19,22 +19,36 @@ function activityResponse(array $data, int $status = 200): never
 
 try {
     $status = json_decode(file_get_contents($root.'/data/status.json'), true, flags: JSON_THROW_ON_ERROR);
-    $worker = $status['accounts'][0]['id'] ?? null;
-    if (!$worker) {
+    $workers = array_values(array_filter(array_column($status['accounts'], 'id')));
+    if (!$workers) {
         activityResponse(['error' => 'No initialized account.'], 503);
     }
     $db = SqliteStore::read();
-    $accounts = new DashboardAccounts($db, $worker, $_GET['account'] ?? null);
+    $accounts = new DashboardAccounts($db, $workers, $_GET['account'] ?? null);
     $log = new ActivityLog($db, $accounts->selected);
     $meta = $accounts->metadata() + ['retention' => $status['retentionDays'] ?? ActivityLog::retention()];
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $summary = $log->overview((int) ($_GET['days'] ?? 7), $meta['retention']);
+        $summary += $db->query(
+            "SELECT count(*) AS activeRules, count(CASE WHEN scope='wildcard' THEN 1 END) AS wildcardRules
+             FROM rules WHERE account_id=? AND enabled=1",
+            [$accounts->selected]
+        )->fetch();
+        $totals = [];
+        $since = gmdate('Y-m-d H:i:s', time() - $summary['days'] * 86400);
+        foreach ($workers as $id) {
+            $totals[$id] = $id === $accounts->selected
+                ? array_intersect_key($summary, array_flip(['scanned', 'spam', 'pending']))
+                : (new ActivityLog($db, $id))->counts($since) + [
+                    'pending' => (new \ImapCleaner\Storage\ReviewRepository($db, $id))->countOpen(),
+                ];
+        }
         $recent = $db->query(
             'SELECT kind,reason,verdict,pattern,created_at,target FROM events
              WHERE account_id=? ORDER BY created_at DESC,id DESC LIMIT 5',
             [$accounts->selected]
         )->fetchAll();
-        activityResponse($summary + $meta + ['recent' => $recent]);
+        activityResponse($summary + $meta + ['recent' => $recent, 'totals' => $totals]);
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json') {
         activityResponse(['error' => 'Expected a JSON search request.'], 405);

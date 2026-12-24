@@ -153,7 +153,8 @@ $(function () {
     async function refresh() {
         if (pageOpen()) return load(undefined, true);
         try {
-            const result = await request(api + '?count=1');
+            const selected = $('#dashboardNavLink').hasClass('active') ? dashboardAccount() : undefined;
+            const result = await request(api + '?count=1', null, selected);
             if (!pageOpen()) $('.rq-count').text(result.open);
         } catch {
             $('.rq-count').text('');
@@ -242,11 +243,15 @@ $(function () {
         showAccount(byId('account'), byId('worker'), queue);
     };
     byId('refresh').onclick = () => { feedback(''); load(); };
-    $('#reviewNav').on('click', () => {
+    $('#reviewNav').on('click', (event, target) => {
         if (window.innerWidth < 992) $('body').removeClass('sidebar-open').addClass('sidebar-closed sidebar-collapse');
-        load();
+        target ??= dashboardTarget;
+        if (target) load(null, false, target);
+        else load();
     });
-    $('.rq-link').on('click', () => $('#reviewNav').trigger('click'));
+    $('.rq-link').on('click', function () {
+        $('#reviewNav').trigger('click', [this.closest('.dashboard') ? dashboardAccount() : undefined]);
+    });
     if (location.hash === '#reviews') $('#reviewNav').trigger('click');
     else refresh();
     window.setInterval(() => { if (!document.hidden) refresh(); }, 15000);

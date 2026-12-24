@@ -3,20 +3,21 @@
 final class TestMailbox
 {
     private const SERVER = '{localhost:993/imap/ssl}';
+    public const SECOND = 'office@example.test';
     public const USER = 'cleaner@example.test';
 
-    public static function connect(string $folder = 'INBOX'): IMAP\Connection
+    public static function connect(string $folder = 'INBOX', string $user = self::USER): IMAP\Connection
     {
         if (getenv('IMAP_CLEANER_FIXTURE') !== '1' || getcwd() !== '/app') {
             throw new LogicException('Run the mailbox fixtures inside the isolated dev container.');
         }
-        return imap_open(self::SERVER.$folder, self::USER, 'test-only', 0, 1);
+        return imap_open(self::SERVER.$folder, $user, 'test-only', 0, 1);
     }
 
-    public static function reset(): void
+    public static function reset(string $user = self::USER): void
     {
-        $imap = self::connect();
-        foreach (glob('data/statsDB/'.self::USER.'/*.json') as $stats) {
+        $imap = self::connect(user: $user);
+        foreach (glob('data/statsDB/'.$user.'/*.json') as $stats) {
             unlink($stats);
         }
         $existing = imap_list($imap, self::SERVER, '*');
@@ -33,6 +34,10 @@ final class TestMailbox
             }
         }
         imap_close($imap);
+        if ($user === self::SECOND) {
+            file_put_contents('config/office/blacklist/dynamic.list', "friend@example.test\n");
+            return;
+        }
         foreach (['white', 'gray', 'black'] as $list) {
             foreach (['list', 'domains'] as $type) {
                 file_put_contents("config/{$list}list/dynamic.$type", '');
@@ -40,11 +45,11 @@ final class TestMailbox
         }
     }
 
-    public static function deliver(string $from, string $subject, string $age = 'now'): void
+    public static function deliver(string $from, string $subject, string $age = 'now', string $user = self::USER): void
     {
-        $imap = self::connect();
+        $imap = self::connect(user: $user);
         $time = new DateTimeImmutable($age);
-        $message = "From: Tester <$from>\r\nTo: ".self::USER."\r\nSubject: $subject\r\n"
+        $message = "From: Tester <$from>\r\nTo: ".$user."\r\nSubject: $subject\r\n"
             ."Date: ".$time->format(DATE_RFC2822)."\r\n\r\nSynthetic test message.\r\n";
         if (!imap_append($imap, self::SERVER.'INBOX', $message, '', $time->format('d-M-Y H:i:s O'))) {
             throw new RuntimeException("Cannot deliver $subject");
@@ -52,12 +57,19 @@ final class TestMailbox
         imap_close($imap);
     }
 
-    public static function subjects(string $folder): array
+    public static function subjects(string $folder, string $user = self::USER): array
     {
-        $imap = self::connect($folder);
+        $imap = self::connect($folder, $user);
         $subjects = imap_num_msg($imap) ? array_column(imap_fetch_overview($imap, '1:*'), 'subject') : [];
         imap_close($imap);
         return $subjects;
+    }
+
+    public static function seedOffice(): void
+    {
+        self::reset(self::SECOND);
+        self::deliver('friend@example.test', 'Office offer', user: self::SECOND);
+        self::deliver('new@unknown.example.test', 'Office enquiry', user: self::SECOND);
     }
 
     public static function seed(): void

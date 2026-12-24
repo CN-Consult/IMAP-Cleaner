@@ -1,13 +1,39 @@
 
 var currentUpdateInterval = null;
+let statsAccount;
+let dashboardTarget;
+const workerRows = Array.from(document.querySelectorAll('button.worker-row'));
+function dashboardAccount() {
+    return Number(workerRows.find(row => row.getAttribute('aria-pressed') === 'true')?.dataset.account) || undefined;
+}
 
-function showHealth(health, state, lastScan) {
-    const box = $("#dashboardStatus");
+function refreshWorkers(data) {
+    if (!data.workers) return data;
+    let selected;
+    for (const [index, worker] of data.workers.entries()) {
+        const row = worker.account.id
+            ? workerRows.find(item => Number(item.dataset.account) === worker.account.id)
+            : workerRows[index];
+        if (!row) continue;
+        const age = worker.lastSuccessfulScan ? data.serverTime - worker.lastSuccessfulScan : null;
+        row.querySelector('.worker-scan').textContent = age === null ? 'Never' : age + 's ago';
+        const health = row.querySelector('.worker-health');
+        health.dataset.health = worker.health;
+        let label = worker.health === 'not responding' ? worker.health : worker.status;
+        if (worker.nextScan && worker.status !== 'idle' && worker.health === 'warning') {
+            label += ' · ' + Math.max(0, worker.nextScan - data.serverTime) + 's';
+        }
+        health.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+        health.title = worker.error?.reason || '';
+        if (row.getAttribute('aria-pressed') === 'true') selected = worker;
+    }
+    return {...data, ...(selected || data.workers[0])};
+}
+
+function showHealth(selector, health) {
     const color = health === "healthy" ? "success" : health === "warning" ? "warning" : "danger";
-    box.find(".info-box-icon").removeClass("bg-danger bg-warning bg-success").addClass("bg-" + color);
-    box.find(".info-box-number").text(health.toUpperCase());
-    box.find(".worker-state").text(state);
-    box.find(".last-scan").text(lastScan);
+    $(selector).text(health.toUpperCase()).closest('.info-box').find('.info-box-icon')
+        .removeClass('bg-secondary bg-danger bg-warning bg-success').addClass('bg-' + color);
 }
 
 function updateDashboard() {
@@ -16,8 +42,14 @@ function updateDashboard() {
         dataType: "json",
         timeout: 3000
     }).done(function(data) {
-        $("#dashboardRuntime").text(data.runtimeHuman);
-        $("#ops-memory").text(data.memUsageHuman + ' memory · ' + data.numAccounts + (data.numAccounts === 1 ? ' account' : ' accounts'));
+        const workers = data.workers || [data];
+        const healthy = workers.filter(worker => worker.health === 'healthy').length;
+        showHealth('#system-health', data.health);
+        $('#system-workers').text(healthy + ' of ' + workers.length + (workers.length === 1 ? ' worker healthy' : ' workers healthy'));
+        $('#dashboardRuntime').text(data.runtimeHuman);
+        $('#ops-memory').text(data.memUsageHuman + (data.workers ? ' manager memory' : ' worker memory'));
+
+        data = refreshWorkers(data);
         $("#ops-connection").text(data.lastConnection ? Math.max(0, data.serverTime - data.lastConnection) + 's ago' : 'No connection yet');
         $("#ops-connection-date").text(data.lastConnection ? new Date(data.lastConnection * 1000).toLocaleString() : '');
         const warning = [data.dryRun && 'Dry mode · No mailbox changes', data.error &&
@@ -33,9 +65,15 @@ function updateDashboard() {
         }
         const lastScan = data.lastSuccessfulScan === null ? "No successful scan yet"
             : "Last successful scan " + (data.serverTime - data.lastSuccessfulScan) + "s ago";
-        showHealth(data.health, state, lastScan);
+        showHealth('#worker-health', data.health);
+        $('#worker-state').text(state);
+        $('#last-scan').text(lastScan);
     }).fail(function() {
-        showHealth("unavailable", "Cannot reach dashboard API", "");
+        showHealth('#system-health', 'unavailable');
+        showHealth('#worker-health', 'unavailable');
+        $('#system-workers').text('Cannot reach dashboard API');
+        $('#worker-state, #last-scan, #ops-memory, #ops-connection-date').empty();
+        $('#dashboardRuntime, #ops-connection').text('—');
     });
 }
 
@@ -118,12 +156,14 @@ function initializeAllCharts()
 
 function updateMailBoxOverviewData(_firstLoad=false)
 {
+    const account = statsAccount;
     $.ajax({
-        url: "backend/stats/overview",
+        url: "backend/stats/overview/",
+        data: {account},
         dataType: "json",
     }).done(function(_data) {
 
-        console.log(_data);
+        if (account !== statsAccount) return;
         //basic config that is reused for every pie chart
         var pieData  = {
             labels: [
@@ -164,15 +204,17 @@ if (currentMonthMonth<10) currentMonthMonth="0"+currentMonthMonth;
 
 function updateMailboxMonthData(_firstLoad=false)
 {
+    const account = statsAccount;
     $.ajax({
-        url: "backend/stats/month",
+        url: "backend/stats/month/",
         dataType: "json",
         data:{
+            account,
             month:currentMonthYear+"-"+currentMonthMonth
         }
     }).done(function(_data) {
 
-        console.log(_data);
+        if (account !== statsAccount) return;
         monthChart.data = {
             labels:_data.labels,
             datasets:[{
@@ -228,15 +270,17 @@ function monthPrev()
 
 function updateMailboxYearData(_firstLoad=true)
 {
+    const account = statsAccount;
     $.ajax({
-        url: "backend/stats/year",
+        url: "backend/stats/year/",
         dataType: "json",
         data:{
+            account,
             year:currentYearYear
         }
     }).done(function(_data) {
 
-        console.log(_data);
+        if (account !== statsAccount) return;
         yearChart.data = {
             labels:_data.labels,
             datasets:[{
@@ -279,6 +323,20 @@ $(document).ready(function() {
 
     initializeAllCharts();
 
+    $('[data-chart]').on('click', function () {
+        const parent = this.closest('[data-stats-account]');
+        statsAccount = Number(parent.dataset.statsAccount) || undefined;
+        $('.stats-label').text(parent.dataset.label);
+    });
+    workerRows.forEach(row => row.addEventListener('click', () => {
+        workerRows.forEach(item => item.setAttribute('aria-pressed', String(row === item)));
+        $('.rq-count').text(row.querySelector('.worker-reviews').textContent);
+        $('#worker-label').text(row.querySelector('strong').textContent);
+        $('#worker-email').text(row.querySelector('small').textContent);
+        updateDashboard();
+        $(document).trigger('worker-selected');
+    }));
+
     //handle general menu activation/deactivation
     $(".nav-sidebar li.nav-item:not(.menu-open) a.nav-link ").on("click",function(event){
        $(".nav-sidebar a.nav-link").removeClass("active");
@@ -295,6 +353,7 @@ $(document).ready(function() {
     });
 
     $("[data-nav-item]").on("click",function() {
+        dashboardTarget = $('.dashboard').is(':visible') ? dashboardAccount() : undefined;
         let navItem = $(this).attr("data-nav-item");
         console.log("data-nav-item click",navItem);
         $(".content-wrapper").hide();
@@ -303,17 +362,17 @@ $(document).ready(function() {
 
 
 
-    $("#mailboxOverview").on("click",function(){
+    $('[data-chart=mailboxOverview]').on("click",function(){
         updateMailBoxOverviewData(true);
         currentUpdateInterval = window.setInterval(updateMailBoxOverviewData,1000);
     });
 
-    $("#mailboxMonthStats").on("click",function(){
+    $('[data-chart=mailboxMonthStats]').on("click",function(){
         updateMailboxMonthData(true);
         currentUpdateInterval = window.setInterval(updateMailboxMonthData,10*1000);
     });
 
-    $("#mailboxYearStats").on("click",function(){
+    $('[data-chart=mailboxYearStats]').on("click",function(){
         updateMailboxYearData(true);
         currentUpdateInterval = window.setInterval(updateMailboxYearData,60*1000);
     });

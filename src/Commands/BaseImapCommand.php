@@ -32,6 +32,8 @@ use Symfony\Component\Console\Question\Question;
  */
 class BaseImapCommand extends \Symfony\Component\Console\Command\Command
 {
+    protected const EMAIL_MODE = InputArgument::REQUIRED;
+
     protected function server(InputInterface $input): \ImapCleaner\Imap\MailServer
     {
         return new \ImapCleaner\Imap\ImapServer(
@@ -50,7 +52,7 @@ class BaseImapCommand extends \Symfony\Component\Console\Command\Command
         $this->addOption("password", null, InputOption::VALUE_REQUIRED, "The password to use for authentication");
         $this->addOption("config", "c", InputOption::VALUE_REQUIRED, "A path to the config file containing config options in ini-style format.\nNote: Command-line parameters override options from the config file if present.");
 
-        $this->addArgument("email", InputArgument::REQUIRED);
+        $this->addArgument("email", static::EMAIL_MODE);
     }
 
     /**

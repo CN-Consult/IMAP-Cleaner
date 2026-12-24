@@ -379,6 +379,126 @@ final class CleanerTest extends TestCase
         self::assertSame(['Friend', 'Friend again'], TestMailbox::subjects('INBOX'));
     }
 
+    private function waitForWorkers(Process $manager, callable $ready): array
+    {
+        $deadline = microtime(true) + 18;
+        do {
+            usleep(100000);
+            if (!$manager->isRunning()) {
+                break;
+            }
+            $states = json_decode(file_get_contents('data/status.json'), true)['workers'] ?? [];
+            if (count($states) === 2 && $ready($states)) {
+                return $states;
+            }
+        } while (microtime(true) < $deadline);
+        self::fail($manager->getOutput().$manager->getErrorOutput());
+    }
+
+    public function testIndependentWorkersAndPendingMoveAfterRestart(): void
+    {
+        TestMailbox::seed();
+        TestMailbox::seedOffice();
+        $manager = new Process([PHP_BINARY, 'imap-cleaner.php', 'mailbox:continuousCleaner',
+            '-n', '-c', '/tmp/accounts', '--webServerPort=18097'], env: ['IMAP_CLEANER_DB' => $this->path]);
+        $offline = false;
+        $rename = static function (string $from, string $to): void {
+            $imap = TestMailbox::connect(user: TestMailbox::SECOND);
+            $server = '{localhost:993/imap/ssl}';
+            self::assertTrue(imap_renamemailbox($imap, $server.$from, $server.$to));
+            imap_close($imap);
+        };
+        $idle = static fn ($rows) => array_column($rows, 'status') === ['idle', 'idle'];
+        $manager->start();
+        try {
+            $states = $this->waitForWorkers($manager, $idle);
+            self::assertSame([1, 2], array_column(array_column($states, 'account'), 'id'));
+            self::assertSame(['Welcome'], TestMailbox::subjects('INBOX'));
+            self::assertSame(['Office offer'], TestMailbox::subjects('Spam', TestMailbox::SECOND));
+            self::assertSame(['Office enquiry'], TestMailbox::subjects('Review', TestMailbox::SECOND));
+            $url = 'http://127.0.0.1:18097/';
+            $cookie = $this->login($url);
+            $read = fn ($path) => json_decode($this->fetch($url.'backend/'.$path, $cookie), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame(['healthy', 'healthy'], array_column($read('status/')['workers'], 'health'));
+            self::assertSame([true, true], array_column($read('rules/')['accounts'], 'worker'));
+            self::assertSame([1, 1, 1, 1], $read('stats/overview/?account=1')['today']);
+            self::assertSame([1, 0, 1, 0], $read('stats/overview/?account=2')['today']);
+            $this->fetch($url.'backend/stats/overview/?account=99', $cookie, expected: 404);
+            $summary = $read('activity/?account=2');
+            self::assertSame(1, $summary['activeRules']);
+            self::assertSame(0, $summary['wildcardRules']);
+            self::assertSame(1, $read('activity/?account=1')['wildcardRules']);
+            self::assertSame(4, $summary['totals'][1]['scanned']);
+            self::assertSame(2, $summary['scanned']);
+            $manager->stop();
+            self::assertSame('stopped', json_decode(file_get_contents('data/status.json'))->status);
+            $db = SqliteStore::open($this->path);
+            $reviews = new \ImapCleaner\Storage\ReviewRepository($db, 2);
+            $reviews->decide($reviews->pending()[0]['id'], 'spam:once');
+            TestMailbox::deliver('another@sub.ads.example.test', 'During outage');
+            // Make only the second quarantine unavailable, preserving its IMAP identity.
+            $rename('Review', 'Offline');
+            $offline = true;
+            $manager->start();
+            $failed = $this->waitForWorkers($manager, static fn ($rows) => $rows[0]['status'] === 'idle' && $rows[1]['error']);
+            self::assertNotNull($failed[1]['nextScan']);
+            self::assertSame(['Offer', 'During outage'], TestMailbox::subjects('Spam'));
+            self::assertCount(1, $reviews->pendingActions());
+            $rename('Offline', 'Review');
+            $offline = false;
+            $this->waitForWorkers($manager, $idle);
+            self::assertSame([], $reviews->pendingActions());
+            $manager->stop();
+            $manager->start();
+            $this->waitForWorkers($manager, $idle);
+            self::assertSame(['Office offer', 'Office enquiry'], TestMailbox::subjects('Spam', TestMailbox::SECOND));
+            self::assertSame(['Unknown'], TestMailbox::subjects('Review'));
+            self::assertSame(1, $db->query("SELECT COUNT(*) FROM events WHERE kind='action' AND account_id=2")->fetchColumn());
+            self::assertSame(2, $db->query("SELECT COUNT(*) FROM events WHERE kind='classification' AND account_id=2")->fetchColumn());
+        } finally {
+            $manager->stop();
+            if ($offline) {
+                $rename('Offline', 'Review');
+            }
+        }
+    }
+
+    public function testDirectoryDryRunAndExclusiveCoordinator(): void
+    {
+        TestMailbox::seed();
+        TestMailbox::seedOffice();
+        $manager = new Process([PHP_BINARY, 'imap-cleaner.php', 'mailbox:continuousCleaner',
+            '-n', '-c', '/tmp/accounts', '--dryMode', '--no-web'], env: ['IMAP_CLEANER_DB' => $this->path]);
+        $manager->start();
+        try {
+            $this->waitForWorkers($manager, static fn ($rows) => array_column($rows, 'status') === ['idle', 'idle']);
+            self::assertTrue(json_decode(file_get_contents('data/status.json'))->dryRun);
+            self::assertFileDoesNotExist($this->path);
+            self::assertCount(4, TestMailbox::subjects('INBOX'));
+            self::assertCount(2, TestMailbox::subjects('INBOX', TestMailbox::SECOND));
+            $duplicate = $this->command('continuousCleaner', '--no-web');
+            self::assertNotSame(0, $duplicate->run());
+            self::assertStringContainsString('already running', $duplicate->getErrorOutput());
+        } finally {
+            $manager->stop();
+        }
+    }
+
+    public function testDuplicateAccountsAreRejectedBeforeScanning(): void
+    {
+        $copy = '/tmp/accounts/03-duplicate.ini';
+        copy('tests/fixtures/account.ini', $copy);
+        try {
+            $process = new Process([PHP_BINARY, 'imap-cleaner.php', 'mailbox:continuousCleaner',
+                '-n', '-c', '/tmp/accounts', '--no-web'], env: ['IMAP_CLEANER_DB' => $this->path], timeout: 5);
+            self::assertNotSame(0, $process->run());
+            self::assertStringContainsString('Duplicate IMAP account', $process->getErrorOutput());
+            self::assertSame(0, SqliteStore::read($this->path)->query('SELECT COUNT(*) FROM accounts')->fetchColumn());
+        } finally {
+            unlink($copy);
+        }
+    }
+
     public function testSeparateDashboardAndWorker(): void
     {
         TestMailbox::seed();

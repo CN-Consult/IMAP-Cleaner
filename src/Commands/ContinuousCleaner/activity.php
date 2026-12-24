@@ -1,10 +1,5 @@
 <div class="ops-heading">
     <h2>Inbox activity</h2>
-    <select id="ops-period" class="custom-select" aria-label="Activity period">
-        <option value="1">Last 24 hours</option>
-        <option value="7" selected>Last 7 days</option>
-        <option value="30">Last 30 days</option>
-    </select>
 </div>
 <div class="ops-summary">
     <section class="rq-panel ops-rate">

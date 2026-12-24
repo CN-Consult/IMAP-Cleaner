@@ -75,9 +75,27 @@ $(function () {
     async function updateSummary() {
         const id = ++summaryId;
         try {
-            const result = await read(endpoint + '?days=' + el('ops-period').value);
+            const selected = dashboardAccount();
+            if (workerRows.length && !selected) throw new Error('This account has no saved statistics yet.');
+            const result = await read(endpoint + '?days=' + el('ops-period').value + (selected ? '&account=' + selected : ''));
             if (id !== summaryId) return;
             el('ops-unavailable').hidden = true;
+            for (const row of workerRows) {
+                const total = result.totals[row.dataset.account];
+                if (!total) continue;
+                row.querySelector('.worker-reviews').textContent = total.pending;
+                row.querySelector('.worker-rate').textContent = total.scanned ? (100 * total.spam / total.scanned).toFixed(1) + '%' : '—';
+                row.querySelector('.worker-rate').title = 'Last ' + result.days + ' days';
+            }
+            if ($('#dashboardNavLink').hasClass('active')) $('.rq-count').text(result.pending);
+            const totals = Object.values(result.totals);
+            const sum = key => totals.reduce((count, row) => count + row[key], 0).toLocaleString();
+            el('total-reviews').textContent = sum('pending');
+            el('total-accounts').textContent = totals.length + (totals.length === 1 ? ' monitored account' : ' monitored accounts');
+            el('total-blocked').textContent = sum('spam');
+            el('total-scanned').textContent = 'Out of ' + sum('scanned') + ' scanned';
+            el('ops-rules').textContent = result.activeRules.toLocaleString();
+            el('ops-wildcard-count').textContent = result.wildcardRules + (result.wildcardRules === 1 ? ' wildcard rule' : ' wildcard rules');
             el('ops-pending').textContent = result.pending.toLocaleString();
             el('ops-queued').textContent = result.queued + ' pending moves';
             for (const option of el('ops-period').options) option.disabled = Number(option.value) > result.retention;
@@ -144,13 +162,22 @@ $(function () {
     el('log-refresh').onclick = apply;
     el('log-prev').onclick = () => search(page - 1);
     el('log-next').onclick = () => search(page + 1);
+    $(document).on('worker-selected', () => {
+        for (const key of ['pending', 'queued', 'rules', 'wildcard-count', 'rate', 'ratio', 'domains', 'wildcards', 'recent']) {
+            el('ops-' + key).textContent = '—';
+        }
+        el('ops-meter').style.width = '0%';
+        updateSummary();
+    });
     el('ops-period').onchange = updateSummary;
     $('#dashboardNavLink').on('click', updateSummary);
-    $('#logsNav').on('click', () => {
+    $('#logsNav').on('click', (event, target) => {
         if (window.innerWidth < 992) $('body').removeClass('sidebar-open').addClass('sidebar-closed sidebar-collapse');
-        apply();
+        target ??= dashboardTarget;
+        if (target) search(0, target);
+        else apply();
     });
-    $('.open-logs').on('click', () => el('logsNav').click());
+    $('.open-logs').on('click', () => $('#logsNav').trigger('click', [dashboardAccount()]));
     function openLogLink() {
         if (location.hash === '#logs' && !el('logsNav').classList.contains('active')) {
             $('#logsNav').trigger('click');

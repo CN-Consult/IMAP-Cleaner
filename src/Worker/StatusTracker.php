@@ -46,6 +46,17 @@ class StatusTracker
         $this->saveStatus();
     }
 
+    public function publishWorkers(array $workers, bool $dry, bool $stopped = false): void
+    {
+        $this->status->accounts = array_column($workers, 'account');
+        $this->status->workers = $workers;
+        $this->status->numAccounts = count($workers);
+        $this->status->dryRun = $dry;
+        $this->status->retentionDays = \ImapCleaner\Storage\ActivityLog::retention();
+        $this->status->status = $stopped ? 'stopped' : 'running';
+        $this->heartbeat(true);
+    }
+
     public function connected(): void
     {
         $this->status->lastConnection = time();

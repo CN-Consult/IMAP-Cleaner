@@ -19,12 +19,12 @@ function respond(array $payload, int $code = 200): never
 
 try {
     $status = json_decode(file_get_contents($root.'/data/status.json'), true, flags: JSON_THROW_ON_ERROR);
-    $account = $status['accounts'][0]['id'] ?? null;
-    if (!$account) {
+    $workers = array_values(array_filter(array_column($status['accounts'], 'id')));
+    if (!$workers) {
         respond(['error' => 'No initialized account'], 503);
     }
     $reader = SqliteStore::read();
-    $accounts = new DashboardAccounts($reader, $account, $_GET['account'] ?? null);
+    $accounts = new DashboardAccounts($reader, $workers, $_GET['account'] ?? null);
     $account = $accounts->selected;
     $writable = ($status['dryRun'] ?? true) === false;
     if ($post && !$writable) {

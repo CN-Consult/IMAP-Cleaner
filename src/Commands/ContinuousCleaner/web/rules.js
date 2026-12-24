@@ -304,7 +304,12 @@ $(function () {
     $('#rulesNav').on('click', () => {
         if (window.innerWidth < 992) $('body').removeClass('sidebar-open').addClass('sidebar-closed sidebar-collapse');
         feedback('');
-        load();
+        if (dashboardTarget && snapshot && dashboardTarget !== snapshot.account) {
+            field('account').value = dashboardTarget;
+            field('account').onchange();
+        } else {
+            load(false, dashboardTarget);
+        }
     });
     window.setInterval(() => {
         if (!document.hidden && !dialog.open && !field('test').inert && $('#rulesNav').hasClass('active')) load(true);

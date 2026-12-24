@@ -19,13 +19,15 @@ The script rebuilds the dev image from the working tree, installs the locked
 dependencies and runs PHPUnit. Each run starts a disposable Dovecot server
 listening only on the container's loopback interface. Its TLS certificate is
 generated and trusted inside that container. No host directories are mounted.
-The tests reset only the synthetic account in `tests/fixtures/account.ini`.
+The tests reset only the synthetic accounts in `tests/fixtures/account.ini` and `tests/fixtures/office.ini`.
 They exercise the CLI, rule files, vCards, IMAP moves and the HTTP dashboard.
 
 For manual testing, build and start the current working tree, including
 uncommitted edits. Compose replaces the container and preserves the synthetic
-mailbox, rules and database in its named `cleaner-demo` volume. The first
-start populates it with four messages. Visit [the dashboard](http://127.0.0.1:8080) and check
+mailboxes, rules and database in its named `cleaner-demo` volume. The first
+start seeds four messages for Test account and two for Office. The sender
+`friend@example.test` is allowed in the first account and blocked in Office.
+An existing demo volume keeps its first mailbox and adds Office once. Visit [the dashboard](http://127.0.0.1:8080) and check
 the version badge against the CLI. The local demo password is `cleaner-demo`.
 
 ```sh
@@ -126,15 +128,18 @@ docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.p
 
 Rules and Review queue each show one account at a time. The signed-in
 administrator can select any account initialized in this installation's
-SQLite database. The worker account is selected initially. With only one
+SQLite database. The first configured account is selected initially. With only one
 account the selector is filled in automatically. Sender tests, conflicts,
 exports, review previews, matches and decisions use the selected account.
 Add rule and Import can target a different account. Editing a rule keeps
 its account fixed.
 
-The worker still scans one account per installation. Decisions for another
-account are saved, but moves wait until that account runs. Account filters
-do not change the worker configuration or dashboard statistics.
+Select a dashboard row to inspect that worker. The detail cards, inbox
+activity, recent events and links from the dashboard follow the selection.
+Spam rates in all rows use the period selected under Inbox activity.
+The sidebar has separate charts for each configured account. Accounts that
+remain in SQLite without a worker can still be managed. Their pending moves
+wait until that account runs again.
 
 ## Managing rules
 
@@ -272,14 +277,42 @@ php imap-cleaner.php mailbox:continuousCleaner -c config/config.ini --no-web
 php imap-cleaner.php dashboard:serve --port=8080
 ```
 
-Run one worker per installation. With PHP PCNTL (included in the dev image)
+Run one continuous cleaner command per installation. With PHP PCNTL (included in the dev image)
 SIGINT and SIGTERM request shutdown between messages. The next writable
 start migrates older databases. Back up the database before upgrading.
 Keep the dashboard on a private interface.
 
+## Monitoring multiple accounts
+
+Keep using `-c config/config.ini` for one account. For multiple accounts,
+put one copy of `config/config.example.ini` per mailbox into a dedicated
+private directory such as `config/accounts/`. Set each account name, IMAP
+login, folders and rule directories. Use separate rule directories for
+independent initial imports. Paths are relative to the working directory
+unless absolute. Keep the INIs outside the web root and image. Mount them
+read-only and make them readable only by the service user.
+
+```sh
+php imap-cleaner.php mailbox:continuousCleaner -c config/accounts --dryMode --no-web
+php imap-cleaner.php mailbox:continuousCleaner -c config/accounts
+```
+
+Stop the dry run before starting the writable command. The manager reads
+non-hidden `.ini` files in filename order at startup. Empty directories,
+incomplete INIs and duplicate server/port/login combinations are rejected.
+Restart after changing configuration. Use the web queue for multi-account
+decisions. CLI `--interactive` is available with a single INI file.
+
+One manager supervises separate PHP processes for the configured mailboxes
+and serves a shared dashboard unless `--no-web` is set. Each worker polls
+independently, retries its own failures and resumes pending moves from SQLite.
+The manager restarts exited workers with increasing delays up to 60 seconds.
+A shared status file and per-worker heartbeats live under `data/`. Protect
+this directory as private. It contains account names and addresses.
+
 ## Continuous cleaner (experimental)
 
-The `mailbox:continuousCleaner` command monitors one account. It starts a local
+The `mailbox:continuousCleaner` command starts a local
 dashboard on port 8080. Configure the web password as described above.
 Start with `--dryMode` to examine unread messages without changing mail,
 learned rules or statistics. Runtime status is still written. A successful

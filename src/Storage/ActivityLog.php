@@ -118,6 +118,15 @@ final readonly class ActivityLog
         return compact('items', 'total', 'page');
     }
 
+    public function counts(string $since): array
+    {
+        return $this->db->query(
+            "SELECT count(*) AS scanned,count(CASE WHEN verdict='black' THEN 1 END) AS spam
+             FROM events WHERE account_id=? AND created_at>=? AND kind='classification'",
+            [$this->account, $since]
+        )->fetch();
+    }
+
     public function overview(int $days, ?int $retention = null): array
     {
         if (!in_array($days, [1, 7, 30], true)) {
@@ -125,11 +134,7 @@ final readonly class ActivityLog
         }
         $days = min($days, $retention ?? self::retention());
         $params = [$this->account, gmdate('Y-m-d H:i:s', time() - $days * 86400)];
-        $summary = $this->db->query(
-            "SELECT count(*) AS scanned,count(CASE WHEN verdict='black' THEN 1 END) AS spam
-             FROM events WHERE account_id=? AND created_at>=? AND kind='classification'",
-            $params
-        )->fetch();
+        $summary = $this->counts($params[1]);
         $domains = $this->db->query(
             "SELECT substr(m.sender,instr(m.sender,'@')+1) AS label,count(*) AS hits
              FROM events e JOIN messages m ON e.message_id=m.id

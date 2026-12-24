@@ -99,7 +99,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                         </a>
                     </li>
                     <?php foreach ($status->accounts ?? [] as $account) : ?>
-                    <li class="nav-item menu-open">
+                    <li class="nav-item menu-open" data-stats-account="<?= (int) $account->id ?>" data-label="<?= htmlspecialchars($account->accountName.' · '.$account->email) ?>">
                         <a href="#" class="nav-link">
                             <i class="nav-icon fas fa-envelope"></i>
                             <p>
@@ -109,19 +109,19 @@ scratch. This page gets rid of all links and provides the needed markup only.
                         </a>
                         <ul class="nav nav-treeview">
                             <li class="nav-item">
-                                <a id="mailboxOverview" href="#" class="nav-link" data-nav-item="mailbox-overview">
+                                <a data-chart="mailboxOverview" href="#" class="nav-link" data-nav-item="mailbox-overview">
                                     <i class="fas fa-chart-pie nav-icon"></i>
                                     <p>Overview</p>
                                 </a>
                             </li>
                             <li class="nav-item">
-                                <a id="mailboxMonthStats" href="#" class="nav-link" data-nav-item="mailbox-month">
+                                <a data-chart="mailboxMonthStats" href="#" class="nav-link" data-nav-item="mailbox-month">
                                     <i class="far fa-chart-bar nav-icon"></i>
                                     <p>Monthly Stats</p>
                                 </a>
                             </li>
                             <li class="nav-item">
-                                <a id="mailboxYearStats" href="#" class="nav-link" data-nav-item="mailbox-year">
+                                <a data-chart="mailboxYearStats" href="#" class="nav-link" data-nav-item="mailbox-year">
                                     <i class="far fa-chart-bar nav-icon"></i>
                                     <p>Yearly Stats</p>
                                 </a>
@@ -145,62 +145,121 @@ scratch. This page gets rid of all links and provides the needed markup only.
     <!-- Content Wrapper. Contains page content -->
     <div class="content-wrapper dashboard">
         <div class="ops-heading">
+            <h1>Dashboard</h1>
+            <select id="ops-period" class="custom-select" aria-label="Activity period">
+                <option value="1">Last 24 hours</option>
+                <option value="7" selected>Last 7 days</option>
+                <option value="30">Last 30 days</option>
+            </select>
+        </div>
+        <section class="status-cards global-status" aria-label="All monitored accounts">
+            <div class="info-box">
+                <span class="info-box-icon bg-secondary elevation-1"><i class="fas fa-heartbeat"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Inbox Cleaner Health</span>
+                    <span id="system-health" class="info-box-number">—</span>
+                    <small id="system-workers"></small>
+                </div>
+            </div>
+            <div class="info-box">
+                <span class="info-box-icon bg-info elevation-1"><i class="fas fa-clock"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Runtime</span>
+                    <span id="dashboardRuntime" class="info-box-number">—</span>
+                    <small id="ops-memory"></small>
+                </div>
+            </div>
+            <div class="info-box">
+                <span class="info-box-icon bg-warning elevation-1"><i class="fas fa-inbox"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Total open reviews</span>
+                    <span id="total-reviews" class="info-box-number">—</span>
+                    <small id="total-accounts"></small>
+                </div>
+            </div>
+            <div class="info-box">
+                <span class="info-box-icon bg-danger elevation-1"><i class="fas fa-shield-alt"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Spam blocked</span>
+                    <span id="total-blocked" class="info-box-number">—</span>
+                    <small id="total-scanned"></small>
+                </div>
+            </div>
+        </section>
+        <div id="ops-unavailable" class="alert alert-secondary" role="status" hidden></div>
+        <?php if (count($status->accounts ?? []) > 1) : ?>
+        <section class="rq-panel worker-list" aria-label="Monitored accounts">
+            <div class="worker-row worker-head">
+                <span>Account</span><span>Worker</span><span>Last scan</span><span>Reviews</span><span>Spam rate</span>
+            </div>
+            <?php foreach ($status->accounts as $index => $account) : ?>
+            <button type="button" class="worker-row" data-account="<?= (int) $account->id ?>"
+                    aria-pressed="<?= $index === 0 ? 'true' : 'false' ?>">
+                <span><strong><?= htmlspecialchars($account->accountName) ?></strong>
+                    <small><?= htmlspecialchars($account->email) ?></small></span>
+                <span class="worker-health">Starting</span>
+                <span class="worker-scan" data-title="Last scan">—</span>
+                <span class="worker-reviews" data-title="Reviews">—</span>
+                <span class="worker-rate" data-title="Spam rate">—</span>
+            </button>
+            <?php endforeach; ?>
+        </section>
+        <?php endif; ?>
+        <div class="ops-heading account-heading">
             <div>
-                <h1>Dashboard</h1>
-                <div class="rq-sub"><?= htmlspecialchars($status->accounts[0]->accountName ?? '') ?> · <?= htmlspecialchars($status->accounts[0]->email ?? '') ?></div>
+                <h2 id="worker-label"><?= htmlspecialchars($status->accounts[0]->accountName ?? '') ?></h2>
+                <div class="rq-sub" id="worker-email"><?= htmlspecialchars($status->accounts[0]->email ?? '') ?></div>
             </div>
             <a href="#reviews" class="btn btn-primary rq-link"><i class="fas fa-inbox mr-1"></i> Review queue</a>
         </div>
         <div id="ops-alert" class="alert alert-warning" role="alert" hidden></div>
-        <div id="ops-unavailable" class="alert alert-secondary" role="status" hidden></div>
-        <div class="status-cards">
-                    <div id="dashboardStatus" class="info-box">
-                        <span class="info-box-icon bg-success elevation-1"><i class="fas fa-heartbeat"></i></span>
-                        <div class="info-box-content">
-                            <span class="info-box-text">Inbox Cleaner Health</span>
-                            <span class="info-box-number skeleton-loader"></span>
-                            <small class="worker-state"></small>
-                            <small class="last-scan"></small>
-                        </div>
-                    </div>
-
-                    <div class="info-box">
-                        <span class="info-box-icon bg-blue elevation-1"><i class="fas fa-plug"></i></span>
-                        <div class="info-box-content">
-                            <span class="info-box-text">Last IMAP connection</span>
-                            <span id="ops-connection" class="info-box-number">—</span>
-                            <small id="ops-connection-date"></small>
-                        </div>
-                    </div>
-                    <div class="info-box">
-                        <span class="info-box-icon bg-warning elevation-1"><i class="fas fa-inbox"></i></span>
-                        <div class="info-box-content">
-                            <span class="info-box-text">Open reviews</span>
-                            <span id="ops-pending" class="info-box-number">—</span>
-                            <small id="ops-queued"></small>
-                        </div>
-                    </div>
-                    <div class="info-box" id="dashboardMemoryUsage">
-                        <span class="info-box-icon bg-info elevation-1"><i class="fas fa-cog"></i></span>
-                        <div class="info-box-content">
-                            <span class="info-box-text">Runtime</span>
-                            <span id="dashboardRuntime" class="info-box-number">—</span>
-                            <small id="ops-memory"></small>
-                        </div>
-                    </div>
-        </div>
+        <section class="status-cards" aria-labelledby="worker-label">
+            <div class="info-box">
+                <span class="info-box-icon bg-secondary elevation-1"><i class="fas fa-cog"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Worker status</span>
+                    <span id="worker-health" class="info-box-number">—</span>
+                    <small id="worker-state"></small>
+                    <small id="last-scan"></small>
+                </div>
+            </div>
+            <div class="info-box">
+                <span class="info-box-icon bg-blue elevation-1"><i class="fas fa-plug"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Last IMAP connection</span>
+                    <span id="ops-connection" class="info-box-number">—</span>
+                    <small id="ops-connection-date"></small>
+                </div>
+            </div>
+            <div class="info-box">
+                <span class="info-box-icon bg-warning elevation-1"><i class="fas fa-inbox"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Open reviews</span>
+                    <span id="ops-pending" class="info-box-number">—</span>
+                    <small id="ops-queued"></small>
+                </div>
+            </div>
+            <div class="info-box">
+                <span class="info-box-icon bg-teal elevation-1"><i class="fas fa-sliders-h"></i></span>
+                <div class="info-box-content">
+                    <span class="info-box-text">Active rules</span>
+                    <span id="ops-rules" class="info-box-number">—</span>
+                    <small id="ops-wildcard-count"></small>
+                </div>
+            </div>
+        </section>
         <?php require __DIR__.'/../activity.php'; ?>
     </div>
 
     <?php require __DIR__.'/../reviews.php'; ?>
     <?php require __DIR__.'/../rules.php'; ?>
-    <div class="content-wrapper mailbox-overview">
+    <div class="content-wrapper mailbox-overview" style="display:none">
         <!-- Content Header (Page header) -->
         <section class="content-header">
             <div class="container-fluid">
                 <div class="row mb-2">
                     <div class="col-sm-6">
-                        <h1>Overview</h1>
+                        <h1>Overview</h1><div class="rq-sub stats-label"></div>
                     </div>
                     <div class="col-sm-6">
                         <ol class="breadcrumb float-sm-right">
@@ -251,13 +310,13 @@ scratch. This page gets rid of all links and provides the needed markup only.
     </div>
     <!-- /.content-wrapper -->
 
-    <div class="content-wrapper mailbox-month">
+    <div class="content-wrapper mailbox-month" style="display:none">
         <!-- Content Header (Page header) -->
         <section class="content-header">
             <div class="container-fluid">
                 <div class="row mb-2">
                     <div class="col-sm-6">
-                        <h1>Monthly Stats</h1>
+                        <h1>Monthly Stats</h1><div class="rq-sub stats-label"></div>
                     </div>
                     <div class="col-sm-6">
                         <ol class="breadcrumb float-sm-right">
@@ -298,13 +357,13 @@ scratch. This page gets rid of all links and provides the needed markup only.
         <!-- /.content -->
     </div>
 
-    <div class="content-wrapper mailbox-year">
+    <div class="content-wrapper mailbox-year" style="display:none">
         <!-- Content Header (Page header) -->
         <section class="content-header">
             <div class="container-fluid">
                 <div class="row mb-2">
                     <div class="col-sm-6">
-                        <h1>Yearly Stats</h1>
+                        <h1>Yearly Stats</h1><div class="rq-sub stats-label"></div>
                     </div>
                     <div class="col-sm-6">
                         <ol class="breadcrumb float-sm-right">

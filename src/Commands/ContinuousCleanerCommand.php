@@ -9,6 +9,8 @@ use ImapCleaner\Storage\FileRuleRepository;
 use ImapCleaner\Worker\MailboxScanner;
 use ImapCleaner\Worker\ReviewProcessor;
 use ImapCleaner\Worker\Shutdown;
+use ImapCleaner\Worker\WorkerManager;
+use Symfony\Component\Console\Input\InputArgument;
 use ImapCleaner\Commands\ContinuousCleaner\WorkerQuestionHelper;
 use ImapCleaner\Statistics\Database;
 use ImapCleaner\Storage\AccountRepository;
@@ -25,9 +27,18 @@ use Symfony\Component\Console\Output\OutputInterface;
 #[\Symfony\Component\Console\Attribute\AsCommand('mailbox:continuousCleaner')]
 class ContinuousCleanerCommand extends BaseImapCommand
 {
+    protected const EMAIL_MODE = InputArgument::OPTIONAL;
+
+    public function interact(InputInterface $_input, OutputInterface $_output): void
+    {
+        if (!is_dir((string) $_input->getOption('config'))) {
+            parent::interact($_input, $_output);
+        }
+    }
+
     public function configure(): void
     {
-        $this->setDescription('Scan one account and process quarantine reviews continuously');
+        $this->setDescription('Continuously scan one INI file or a directory of account INIs (-c)');
         parent::configure();
         $this->addOption("no-web", null, InputOption::VALUE_NONE, "Run the worker without the dashboard");
         $this->addOption("webServerPort", null, InputOption::VALUE_REQUIRED, "The port of the webserver", 8080);
@@ -43,21 +54,47 @@ class ContinuousCleanerCommand extends BaseImapCommand
 
     public function execute(InputInterface $_input, OutputInterface $_output): int
     {
-        $config = AccountConfiguration::createFromConfig($this->loadConfig($_input));
+        $source = (string) $_input->getOption('config');
+        $child = getenv('IMAP_CLEANER_CHILD');
+        $data = dirname(__DIR__, 2).'/data';
+        if (!is_dir($data) && !mkdir($data, 0700, true) && !is_dir($data)) {
+            throw new \RuntimeException('Cannot create status directory');
+        }
+        $webServer = $_input->getOption('no-web') ? null : new Webserver($_input->getOption("webServerPort"), $_output);
+        $directory = is_dir($source);
+        if ($directory && ($child !== false || $_input->getOption('interactive'))) {
+            throw new \InvalidArgumentException('Use a single INI file for interactive decisions or a child worker.');
+        }
+        $config = $directory ? null : AccountConfiguration::createFromConfig($this->loadConfig($_input));
+        $statusPath = $data.'/status.json';
+        if (!$directory && $child !== false) {
+            if ($child !== $config->identity() || $webServer) {
+                throw new \RuntimeException('Worker configuration changed. Restart the manager.');
+            }
+            $statusPath = $data.'/status-'.$child.'.json';
+        }
+        // One coordinator owns the shared status file. Child processes own separate files.
+        $lock = fopen($statusPath.'.lock', 'ce');
+        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+            throw new \RuntimeException('A continuous cleaner is already running for this installation.');
+        }
         $dry = $_input->getOption('dryMode');
         $db = $dry
             ? (is_file(SqliteStore::path()) ? SqliteStore::read() : SqliteStore::open(':memory:'))
             : SqliteStore::open();
+        if ($directory) {
+            (new WorkerManager($db, $data, $dry, $_output))->run($source, $webServer);
+            return self::SUCCESS;
+        }
         $accounts = new AccountRepository($db);
-        $id = $dry ? $accounts->lookup($config) : $accounts->initialize($config);
+        $id = $dry || $child !== false ? $accounts->lookup($config) : $accounts->initialize($config);
+        if (!$dry && $id === null) {
+            throw new \RuntimeException('Worker account is not initialized. Restart the manager.');
+        }
         $rules = $id === null
             ? new FileRuleRepository($config->whitelistDirectory, $config->graylistDirectory, $config->blacklistDirectory)
             : new SqliteRuleRepository($db, $id);
-        $data = dirname(__DIR__, 2).'/data';
-        if (!is_dir($data) && !mkdir($data, 0700, true)) {
-            throw new \RuntimeException('Cannot create status directory');
-        }
-        $statusTracker = new StatusTracker($data.'/status.json');
+        $statusTracker = new StatusTracker($statusPath);
         $shutdown = new Shutdown();
         $prompt = $_input->getOption('interactive')
             ? new ConsoleDecisionPrompt(new WorkerQuestionHelper($statusTracker, $shutdown), $_input, $_output)
@@ -77,17 +114,18 @@ class ContinuousCleanerCommand extends BaseImapCommand
         );
 
         $statusTracker->setAccounts([$config], $id, $dry);
-        $webServer = $_input->getOption('no-web') ? null : new Webserver($_input->getOption("webServerPort"), $_output);
         $webServer?->start();
         $log = $dry ? null : new ActivityLog($db, $id);
-        $log?->prune();
+        if ($child === false) {
+            $log?->prune();
+        }
         $log?->write('worker', 'Worker started');
         $nextCleanup = time() + 3600;
         $retry = 2;
         $failed = false;
         while (!$shutdown->requested) {
             try {
-                if (time() >= $nextCleanup) {
+                if ($child === false && time() >= $nextCleanup) {
                     $log?->prune();
                     $nextCleanup = time() + 3600;
                 }
