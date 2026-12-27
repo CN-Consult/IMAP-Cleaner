@@ -7,6 +7,10 @@ $(function () {
     let queue, groups, current, scope, verdict, busy = false, generation = 0;
     let manualChoice = false;
     const pageSize = 100;
+    const filter = byId('filter');
+    const sort = byId('sort');
+    sort.value = localStorage.getItem('reviewSort') || 'queue';
+    let domainFilter = '', filterTimer;
     let groupKeys = [], offset = 0;
     let groupBy = localStorage.getItem('reviewGroup') === 'domain' ? 'domain' : 'sender';
     const groupKey = row => row[groupBy] || '#' + row.id;
@@ -32,17 +36,42 @@ $(function () {
         box.className = error ? 'alert alert-warning' : 'alert alert-success';
     }
 
-    function renderGroups(preferred) {
+    function inFilter(row) {
+        return !domainFilter || row.domain === domainFilter || row.domain?.endsWith('.' + domainFilter);
+    }
+
+    function renderGroups(preferredId) {
+        clearTimeout(filterTimer);
+        domainFilter = filter.value.trim().toLowerCase().replace(/^(@|\*\.)/, '').replace(/\.$/, '');
+        byId('clear').disabled = !filter.value;
         groups = new Map();
+        let visible = 0, selected;
         for (const row of queue.items) {
+            if (!inFilter(row)) continue;
+            visible++;
+            if (row.id === preferredId) selected = row;
             const key = groupKey(row);
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(row);
         }
         all('[data-group]').forEach(button => button.setAttribute('aria-pressed', button.dataset.group === groupBy));
         groupKeys = Array.from(groups.keys());
-        const index = preferred ? groupKeys.indexOf(groupKey(preferred)) : 0;
-        showPage(Math.floor(Math.max(0, index) / pageSize) * pageSize);
+        if (sort.value === 'most' || sort.value === 'fewest') {
+            const direction = sort.value === 'most' ? -1 : 1;
+            groupKeys.sort((a, b) => direction * (groups.get(a).length - groups.get(b).length));
+        }
+        byId('found').hidden = !domainFilter;
+        byId('found').textContent = visible ? plural(visible) + ' · including subdomains' : 'No matching messages';
+        byId('mobile').hidden = byId('message').hidden = !visible;
+        const index = selected ? groupKeys.indexOf(groupKey(selected)) : 0;
+        showPage(Math.floor(index / pageSize) * pageSize);
+        if (visible) {
+            void select(selected || groups.get(groupKeys[0])[0]);
+        } else {
+            ++generation;
+            manualChoice = false;
+            current = scope = verdict = null;
+        }
     }
 
     function showPage(start) {
@@ -85,6 +114,7 @@ $(function () {
             : 'Choose how to handle ' + plural(scope.count) + ' and future matches.';
         if (queue.dry) byId('impact').textContent = (verb ? verb + ' · ' : '') +
             plural(scope.count) + ' in this simulation. No messages will move.';
+        if (scope.outside) byId('impact').textContent += ' Includes ' + plural(scope.outside) + ' outside the domain filter.';
         if (scope.broad) byId('impact').textContent += ' Warning: this public suffix includes unrelated organizations.';
         byId('save').disabled = !verdict || busy || !queue.writable;
     }
@@ -98,14 +128,16 @@ $(function () {
         byId('scopes').replaceChildren();
         let senderRadio, best;
         for (const [key, title, value, matches] of options) {
-            const count = queue.items.filter(matches).length;
+            const matched = queue.items.filter(matches);
+            const count = matched.length;
+            const outside = domainFilter ? count - matched.filter(inFilter).length : 0;
             const wrapper = document.createElement('label');
             const radio = document.createElement('input');
             radio.type = 'radio';
             radio.name = 'scope';
             radio.onchange = () => {
                 if (scope?.key.startsWith('*.')) verdict = null;
-                scope = {key, count, matches, broad: broad.includes(key)};
+                scope = {key, count, matches, outside, broad: broad.includes(key)};
                 if (key.startsWith('*.')) verdict = 'black';
                 updateImpact();
             };
@@ -237,19 +269,13 @@ $(function () {
                 : 'New messages will appear here after the next scan.';
             if (queue?.dry !== result.dry || queue?.account !== result.account) {
                 preferred = null;
+                filter.value = '';
                 feedback('');
             }
             queue = result;
             byId('grid').hidden = !queue.items.length;
             byId('empty').hidden = !!queue.items.length;
-            const selected = queue.items.find(row => row.id === preferred) || queue.items[0];
-            renderGroups(selected);
-            if (selected) {
-                void select(selected);
-            } else {
-                ++generation;
-                current = scope = verdict = null;
-            }
+            renderGroups(preferred);
         } catch {
             if (queue) showAccount(byId('account'), byId('worker'), queue);
             feedback('Cannot load reviews. Refresh to try again.', true);
@@ -303,11 +329,25 @@ $(function () {
     byId('back').onclick = () => browse(offset - pageSize);
     byId('forward').onclick = () => browse(offset + pageSize);
     byId('mobile').onchange = e => select(groups.get(e.target.value)[0]);
+    filter.oninput = () => {
+        clearTimeout(filterTimer);
+        byId('clear').disabled = !filter.value;
+        byId('message').hidden = true;
+        filterTimer = setTimeout(() => renderGroups(), 200);
+    };
+    byId('clear').onclick = () => {
+        filter.value = '';
+        renderGroups();
+        filter.focus();
+    };
+    sort.onchange = () => {
+        localStorage.setItem('reviewSort', sort.value);
+        renderGroups();
+    };
     all('[data-group]').forEach(button => button.onclick = () => {
         groupBy = button.dataset.group;
         localStorage.setItem('reviewGroup', groupBy);
-        renderGroups(current);
-        select(current);
+        renderGroups(sort.value === 'queue' ? current?.id : null);
     });
     byId('account').onchange = async () => {
         const target = Number(byId('account').value);

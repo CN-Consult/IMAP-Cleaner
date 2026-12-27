@@ -19,6 +19,20 @@
                 <button data-group="sender" aria-pressed="true">Sender</button>
                 <button data-group="domain" aria-pressed="false">Domain</button>
             </div>
+            <div class="rq-tools">
+                <select id="rq-sort" class="custom-select custom-select-sm" aria-label="Sort groups">
+                    <option value="queue">Queue order</option>
+                    <option value="most">Most messages first</option>
+                    <option value="fewest">Fewest messages first</option>
+                </select>
+                <div class="input-group input-group-sm">
+                    <input id="rq-filter" type="text" role="searchbox" class="form-control" placeholder="Filter by domain" aria-label="Domain and subdomains" autocomplete="off" spellcheck="false">
+                    <div class="input-group-append">
+                        <button id="rq-clear" class="btn btn-light border" aria-label="Clear domain filter" disabled><i class="fas fa-times"></i></button>
+                    </div>
+                </div>
+                <small id="rq-found" role="status" hidden></small>
+            </div>
             <div class="rq-pages" id="rq-browse" hidden>
                 <button id="rq-back" aria-label="Previous groups"><i class="fas fa-chevron-left"></i></button>
                 <span id="rq-range"></span>
@@ -27,7 +41,7 @@
             <div id="rq-groups"></div>
             <select id="rq-mobile" class="custom-select" aria-label="Select group"></select>
         </section>
-        <section class="rq-panel rq-message" aria-label="Current message">
+        <section id="rq-message" class="rq-panel rq-message" aria-label="Current message">
             <div class="rq-head">
                 <div class="rq-avatar" aria-hidden="true"></div>
                 <div class="rq-identity"><strong id="rq-sender"></strong><div id="rq-date" class="rq-sub"></div></div>

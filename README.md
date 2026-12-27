@@ -333,6 +333,13 @@ when terminating TLS at a reverse proxy.
 
 The dashboard and APIs share a session. Sign out from the top bar.
 
+Choose **Sender** or **Domain**, then **Most messages first** to find
+frequent senders or domains across all pages. The browser remembers the
+sort order. **Filter by domain** includes the exact domain and its
+subdomains. For example, `apple.com` includes `mail.apple.com` but excludes
+`fakeapple.com`. The filter resets when switching accounts. Rules still
+apply across the account. The preview flags matches outside the filter.
+
 In both review modes, the wildcard matching the most messages in the
 current queue is preselected with Block. Ties favor the most specific
 wildcard. Without a wildcard, Sender is selected with no verdict.
