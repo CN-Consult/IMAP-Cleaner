@@ -1,0 +1,19 @@
+# Only production build inputs. Compose uses dev.Dockerfile and .dockerignore.
+**
+!composer.json
+!composer.lock
+!imap-cleaner.php
+!docker/
+!docker/**
+!resources/
+!resources/**
+!licenses/
+!licenses/**
+!src/
+!src/**
+**/.DS_Store
+**/.env*
+**/*.sqlite*
+**/*.vcf
+src/Commands/ContinuousCleaner/web/starter.html
+src/Commands/ContinuousCleaner/web/adminlte/

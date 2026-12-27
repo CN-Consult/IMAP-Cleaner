@@ -20,7 +20,7 @@ class Webserver
         $this->output = $_output;
     }
 
-    private function prepareDashboardAssets(): void
+    public static function prepareDashboardAssets(): void
     {
         $source = __DIR__."/../../../vendor/almasaeed2010/adminlte/";
         $target = __DIR__."/web/adminlte/";
@@ -49,9 +49,16 @@ class Webserver
 
     public function start()
     {
-        $this->prepareDashboardAssets();
+        $production = is_file('/etc/lighttpd/cleaner.conf');
+        if (!$production) {
+            self::prepareDashboardAssets();
+        }
         $this->output->write("Starting webserver on port $this->port...");
-        $this->webserverProcess = new Process(["php","-S", "0.0.0.0:$this->port"], __DIR__."/web/");
+        $this->webserverProcess = new Process(
+            $production ? ['/usr/sbin/lighttpd', '-D', '-f', '/etc/lighttpd/cleaner.conf'] : ["php","-S", "0.0.0.0:$this->port"],
+            __DIR__."/web/",
+            timeout: null
+        );
         $this->webserverProcess->start();
         $this->output->writeln(" Done");
     }
@@ -66,6 +73,7 @@ class Webserver
         if ($this->webserverProcess->isRunning()) {
             $this->output->write($this->webserverProcess->getIncrementalErrorOutput());
             $this->output->write($this->webserverProcess->getIncrementalOutput());
+            $this->webserverProcess->clearOutput()->clearErrorOutput();
         } else {
             $this->output->writeln("<error>Detected webserver not running anymore, restarting it...</error>");
             $this->start();

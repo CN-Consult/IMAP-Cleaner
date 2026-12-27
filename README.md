@@ -4,6 +4,12 @@ A php-based commandline tool that helps in cleaning up full IMAP mailboxes.
 ## Demo
 [![asciicast](https://asciinema.org/a/9fuKc7cVRiAYzzMNkWsFWiLhb.svg)](https://asciinema.org/a/9fuKc7cVRiAYzzMNkWsFWiLhb?autoplay=1&speed=1.5)
 
+## Docker and Coolify
+
+The root [Dockerfile](Dockerfile) builds the production application. See
+[deployment, updates and restore](COOLIFY.md). The Compose service below
+is a separate development environment with synthetic mailboxes.
+
 ## Development and testing
 
 Use Docker with Compose v2. No host PHP installation or personal IMAP account
@@ -54,8 +60,16 @@ UID EXPUNGE. IMAP4rev2 includes both features. Missing capabilities stop
 the corresponding operation. PECL imap is still used for folder listing,
 MIME decoding and test setup.
 
-The root production Dockerfile still targets PHP 7.3
-and cannot build this development version. See [the roadmap](ROADMAP.md).
+To test the production image locally with Python 3 and Docker, run
+
+```sh
+docker build -t imap-cleaner:local .
+python3 tests/production-smoke.py
+```
+
+This creates disposable volumes and loopback-only ports. It checks login,
+parallel requests during a slow IMAP test, Docker health, restart, backup,
+restore and migration with synthetic data.
 
 ## Classification and decisions
 
@@ -308,7 +322,8 @@ uses a new test domain so earlier demo rules do not consume the messages.
 For other installations set `IMAP_CLEANER_WEB_PASSWORD` in the environment
 of the process serving the dashboard. Use a unique random password distinct
 from your IMAP password. Without this setting the UI and API return 503.
-The worker can still run with `--no-web`. Keep the PHP development server
+The worker can still run with `--no-web`. The production image uses Lighttpd.
+Keep the PHP development server
 private. Use HTTPS beyond localhost and set `IMAP_CLEANER_SECURE_COOKIE=1`
 when terminating TLS at a reverse proxy.
 
@@ -441,10 +456,10 @@ cp -n config/config.example.ini config/config.ini
 Edit `config/config.ini` and verify the target folders exist before running
 `php imap-cleaner.php mailbox:continuousCleaner --config config/config.ini`.
 Add `--interactive` for CLI decisions. By default, unknown mail is moved to
-the configured review folder. The original production Dockerfile does not
-yet install all extensions for this command.
+the configured review folder.
 
 Keep credentials, contact files, learned lists and statistics outside Git.
 Back up `config/` and `data/` separately. Composer installs AdminLTE
-3.2.0. The worker copies the required assets into the dashboard at startup.
+3.2.0. The production build copies the required assets into the dashboard.
+The development worker does this at startup.
 Chart.js 3.9.1 is included separately because AdminLTE bundles 2.9.4.

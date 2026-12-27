@@ -180,7 +180,7 @@ werden pro Konto geprüft.
 nachträglich prüfen. Alle vier Modi in Schritt 11 berücksichtigen nur
 ungelesene Mails.
 
-### 12. Produktionsimage für Docker und Coolify
+### 12. Produktionsimage für Docker und Coolify · v2.0.0-beta.8
 
 - Coolify baut das Image aus dem Git-Repository mit dem Dockerfile.
   Ein schlankes Multi-Stage-Image enthält die Weboberfläche, den Worker
