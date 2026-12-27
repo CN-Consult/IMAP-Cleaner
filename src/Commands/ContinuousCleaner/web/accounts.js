@@ -14,7 +14,7 @@ function showAccount(select, note, data, locked = false) {
     select.disabled = locked || accounts.length === 1;
     note.textContent = !selected.worker ? 'No worker assigned. Moves wait until this account runs.'
         : selected.mode === 'paused' ? 'Paused · Moves wait for activation.'
-        : selected.mode === 'dry' ? 'Dry run · Moves wait for activation.' : 'Worker account';
+        : selected.mode === 'dry' ? 'Dry run · Rules are saved. Mail stays in place.' : 'Worker account';
     note.classList.toggle('account-waiting', !selected.worker);
     return selected;
 }

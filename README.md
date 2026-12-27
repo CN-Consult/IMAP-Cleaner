@@ -155,7 +155,8 @@ an empty database, sign in and open **Settings → Accounts**.
    A generic failure means the server or library gave no clear cause.
 3. Save the paused account. Import rules and historical statistics as needed.
 4. Choose **Dry run** to inspect the simulation for all matching unread mail.
-   No moves, rule changes or statistics are recorded by a dry worker.
+   Open **Review queue** to teach rules before activation. The dry worker
+   never moves mail, learns rules on its own or records statistics.
 5. Choose **Activate** and confirm to allow moves and processing of queued
    actions. Pause before editing or removing. Wait for the worker to stop
    before changing settings. An operation already in progress may finish.
@@ -330,8 +331,34 @@ Keep the PHP development server
 private. Use HTTPS beyond localhost and set `IMAP_CLEANER_SECURE_COOKIE=1`
 when terminating TLS at a reverse proxy.
 
-The dashboard and APIs share a session. Sign out from the top bar. Group
-open cases by sender or exact domain and use the arrows to inspect each
+The dashboard and APIs share a session. Sign out from the top bar.
+
+In both review modes, the wildcard matching the most messages in the
+current queue is preselected with Block. Ties favor the most specific
+wildcard. Without a wildcard, Sender is selected with no verdict.
+Check the scope before saving, especially for public suffixes marked Broad.
+
+### Preparing rules before activation
+
+Choose **Dry run** in Accounts and select that account in **Review queue**.
+After the scan completes, browse unmatched unread inbox messages in pages
+of 100 sender or domain groups. The simulation stores UIDs and reuses the
+sender cache. Opening a message fetches a read-only preview from IMAP.
+Its subject and body are not saved in the simulation.
+
+Choose a sender, domain or blocking wildcard and check how many simulated
+messages match. **Save rule** persists the rule for this account and removes
+the matches from the simulation immediately. Rules edited or imported on
+the Rules page take effect in the simulation after the next scan.
+
+Mail stays unread and in place. No moves are queued, no hits or statistics
+are counted, and existing quarantine cases stay separate. One-time actions
+and Later are unavailable. On activation the worker scans the eligible inbox
+again using the saved rules. The global CLI flag `--dryMode` remains read-only.
+
+### Reviewing quarantine
+
+Group open cases by sender or exact domain and use the arrows to inspect each
 message. A one-time choice affects the displayed message. Later moves it
 to the end of the queue. For a permanent rule choose a scope, check its
 message count, select Allow, Graylist or Block, then apply. Wildcards are
@@ -341,8 +368,7 @@ are never rendered as HTML. No remote content from email is loaded.
 Decisions are saved immediately in SQLite. The worker performs the IMAP
 move on a subsequent scan. The queue refreshes every 15 seconds. If another
 client or the worker changes the queue before submission, the server rejects
-the stale choice. Check the refreshed list and choose again. In dry mode
-reviews are read-only.
+the stale choice. Check the refreshed list and choose again.
 
 ## Background reviews
 

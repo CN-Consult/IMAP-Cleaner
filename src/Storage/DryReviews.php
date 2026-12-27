@@ -1,0 +1,156 @@
+<?php
+
+namespace ImapCleaner\Storage;
+
+use ImapCleaner\Classification\RuleMatcher;
+use ImapCleaner\Decision\Decision;
+use ImapCleaner\Imap\ImapServer;
+use ImapCleaner\Mail\HeaderParser;
+use ImapCleaner\Mail\MailAddress;
+use ImapCleaner\Mail\MailParseException;
+use ImapCleaner\Mail\TextPreview;
+use LogicException;
+
+/** An inbox UID is never a review ID. Simulation decisions can only learn rules. */
+final readonly class DryReviews
+{
+    private const ROWS = ' FROM dry_reviews d JOIN account_settings a ON a.account_id=d.account_id
+        JOIN json_each(d.uids) u CROSS JOIN scan_cache c ON c.account_id=d.account_id AND c.folder=a.mailbox
+        AND c.validity=d.validity AND c.uid=u.value
+        WHERE d.account_id=? AND d.revision=? AND a.revision=d.settings_revision AND a.mode=\'dry\'';
+
+    public function __construct(private SqliteStore $db, private int $account)
+    {
+    }
+
+    public function rulesHash(): string
+    {
+        $rules = $this->db->query(
+            'SELECT verdict,scope,value FROM rules WHERE account_id=? AND enabled=1 ORDER BY id',
+            [$this->account]
+        )->fetchAll();
+        return hash('sha256', serialize($rules));
+    }
+
+    public function publish(string $settings, int $validity, string $hash, array $uids): bool
+    {
+        return $this->db->transaction(function () use ($settings, $validity, $hash, $uids) {
+            // A rule learned while this scan was running must not be undone by stale results.
+            if ($hash !== $this->rulesHash() || !$this->db->query(
+                "SELECT 1 FROM account_settings WHERE account_id=? AND revision=? AND mode='dry'",
+                [$this->account, $settings]
+            )->fetchColumn()) {
+                return false;
+            }
+            $this->store($settings, $validity, $hash, $uids);
+            return true;
+        });
+    }
+
+    private function store(string $settings, int $validity, string $hash, array $uids): void
+    {
+        $ids = json_encode($uids, JSON_THROW_ON_ERROR);
+        $revision = 'dry-'.hash('sha256', serialize([$this->account, $settings, $validity, $hash, $ids]));
+        $this->db->query(
+            'INSERT INTO dry_reviews(account_id,settings_revision,validity,rules_hash,revision,uids,total) VALUES(?,?,?,?,?,?,?)
+             ON CONFLICT(account_id) DO UPDATE SET settings_revision=excluded.settings_revision,validity=excluded.validity,
+             rules_hash=excluded.rules_hash,revision=excluded.revision,uids=excluded.uids,total=excluded.total
+             WHERE dry_reviews.revision!=excluded.revision',
+            [$this->account, $settings, $validity, $hash, $revision, $ids, count($uids)]
+        );
+    }
+
+    public function snapshot(): ?array
+    {
+        return $this->db->query(
+            "SELECT d.revision,d.total,d.settings_revision,d.validity,d.rules_hash FROM dry_reviews d
+             JOIN account_settings a ON a.account_id=d.account_id AND a.revision=d.settings_revision
+             WHERE d.account_id=? AND a.mode='dry'",
+            [$this->account]
+        )->fetch() ?: null;
+    }
+
+    /** Keep repeated senders compact even for large inboxes. */
+    public function groups(string $revision): array
+    {
+        $rows = $this->db->query(
+            'SELECT c.sender, json_group_array(c.uid) AS ids'.self::ROWS.'
+             GROUP BY c.sender ORDER BY max(c.uid) DESC',
+            [$this->account, $revision]
+        );
+        $groups = [];
+        foreach ($rows as $row) {
+            $groups[] = [$row['sender'], json_decode($row['ids'], true, flags: JSON_THROW_ON_ERROR)];
+        }
+        return $groups;
+    }
+
+    private function message(int $uid, string $revision): array
+    {
+        $row = $this->db->query(
+            'SELECT d.settings_revision,d.validity,d.rules_hash,c.sender'.self::ROWS.' AND c.uid=?',
+            [$this->account, $revision, $uid]
+        )->fetch();
+        if (!$row || $row['rules_hash'] !== $this->rulesHash()) {
+            throw new LogicException('Simulation changed. Refresh after the next scan.');
+        }
+        return $row;
+    }
+
+    public function detail(int $uid, string $revision): array
+    {
+        $row = $this->message($uid, $revision);
+        [$config, , $dry] = (new AccountSettings($this->db))->configuration($this->account, $row['settings_revision']);
+        if (!$dry) {
+            throw new LogicException('Account mode changed.');
+        }
+        $server = new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password);
+        $client = $server->open($config->mailbox, true);
+        try {
+            if ($client->uidValidity !== $row['validity'] || !$client->isUnread($uid)) {
+                throw new LogicException('Message is no longer available.');
+            }
+            $header = $client->readHeader($uid);
+            $part = $client->readPreview($uid);
+        } finally {
+            $client->disconnect();
+        }
+        try {
+            $mail = (new HeaderParser())->parse($header);
+        } catch (MailParseException) {
+            $mail = null;
+        }
+        if ($mail?->sender->value !== $row['sender']) {
+            throw new LogicException('Sender changed.');
+        }
+        return ReviewRepository::patterns($row['sender']) + [
+            'preview' => TextPreview::extract($header, $part['body']),
+            'subject' => $mail?->subject, 'display_name' => $mail?->displayName,
+            'received_at' => $part['receivedAt'] ?? $mail?->date->format(DATE_ATOM),
+        ];
+    }
+
+    public function decide(int $uid, string $revision, string $choice): int
+    {
+        return $this->db->transaction(function () use ($uid, $revision, $choice) {
+            $row = $this->message($uid, $revision);
+            $options = $row['sender'] ? Decision::options(new MailAddress($row['sender'])) : [];
+            $rule = $options[$choice]->newRule ?? throw new LogicException('Choose a permanent rule.');
+            $matcher = new RuleMatcher();
+            $matcher->add($rule);
+            $remaining = [];
+            $matched = 0;
+            foreach ($this->groups($revision) as [$sender, $ids]) {
+                if ($sender && $matcher->match(new MailAddress($sender))) {
+                    $matched += count($ids);
+                } else {
+                    array_push($remaining, ...$ids);
+                }
+            }
+            rsort($remaining, SORT_NUMERIC);
+            (new SqliteRuleRepository($this->db, $this->account))->learn($rule, '', 'web');
+            $this->store($row['settings_revision'], $row['validity'], $this->rulesHash(), $remaining);
+            return $matched;
+        });
+    }
+}

@@ -43,6 +43,14 @@ try {
                     'pending' => (new \ImapCleaner\Storage\ReviewRepository($db, $id))->countOpen(),
                 ];
         }
+        if (!empty($status['managed'])) {
+            foreach ($accounts->accounts as $row) {
+                if ($row['mode'] === 'dry' && isset($totals[$row['id']])) {
+                    $scan = (new \ImapCleaner\Storage\DryReviews($db, $row['id']))->snapshot();
+                    $totals[$row['id']]['simulated'] = $scan['total'] ?? 0;
+                }
+            }
+        }
         $recent = $db->query(
             'SELECT kind,reason,verdict,pattern,created_at,target FROM events
              WHERE account_id=? ORDER BY created_at DESC,id DESC LIMIT 5',

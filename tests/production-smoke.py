@@ -138,7 +138,7 @@ with ExitStack() as cleanup:
     # Recreate the previous schema on the restored copy to exercise startup migration.
     docker('run', '--rm', *mount, '--entrypoint', 'php', image, '-r', '''
         $db=new PDO("sqlite:/data/cleaner.sqlite");
-        $db->exec("DROP TABLE scan_cache");
+        $db->exec("DROP TRIGGER clear_dry_reviews; DROP TABLE dry_reviews; DROP TABLE scan_cache");
         foreach (["start_uid","start_validity","scan_days","scan_date","scope"] as $column) {
             $db->exec("ALTER TABLE account_settings DROP COLUMN $column");
         }

@@ -11,12 +11,18 @@
         <select id="rq-account" class="custom-select" disabled></select>
         <small id="rq-worker"></small>
     </div>
+    <div class="alert alert-info" id="rq-dry" hidden></div>
     <div id="rq-feedback" role="status" hidden></div>
     <div class="rq-grid" id="rq-grid" hidden>
         <section class="rq-panel rq-left" aria-label="Message groups">
             <div class="rq-switch" role="group" aria-label="Group by">
                 <button data-group="sender" aria-pressed="true">Sender</button>
                 <button data-group="domain" aria-pressed="false">Domain</button>
+            </div>
+            <div class="rq-pages" id="rq-browse" hidden>
+                <button id="rq-back" aria-label="Previous groups"><i class="fas fa-chevron-left"></i></button>
+                <span id="rq-range"></span>
+                <button id="rq-forward" aria-label="Next groups"><i class="fas fa-chevron-right"></i></button>
             </div>
             <div id="rq-groups"></div>
             <select id="rq-mobile" class="custom-select" aria-label="Select group"></select>
@@ -36,12 +42,12 @@
                 <div class="rq-label"><i class="fas fa-align-left mr-1"></i> Text preview</div>
                 <div id="rq-text" dir="auto"></div>
             </div>
-            <div class="rq-once">
+            <div class="rq-once" id="rq-once">
                 <button data-choice="allow:once" title="Return to inbox and mark as read"><i class="fas fa-inbox"></i> Release once</button>
                 <button data-choice="spam:once"><i class="fas fa-ban"></i> Spam once</button>
                 <button data-choice="later"><i class="far fa-clock"></i> Later</button>
             </div>
-            <div class="rq-sub">One-time release marks this message as read.</div>
+            <div class="rq-sub" id="rq-release">One-time release marks this message as read.</div>
             <div id="rq-rules">
                 <h3>Create a rule</h3>
                 <div id="rq-scopes"></div>
@@ -59,7 +65,7 @@
     </div>
     <section id="rq-empty" class="rq-panel text-center p-5" hidden>
         <i class="far fa-check-circle fa-3x text-success mb-3"></i>
-        <h2>All caught up</h2>
-        <p class="rq-sub">New messages will appear here after the next scan.</p>
+        <h2 id="rq-empty-title">All caught up</h2>
+        <p class="rq-sub" id="rq-empty-message">New messages will appear here after the next scan.</p>
     </section>
 </main>

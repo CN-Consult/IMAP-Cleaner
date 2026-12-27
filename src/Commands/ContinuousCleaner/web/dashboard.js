@@ -58,8 +58,8 @@ function updateDashboard() {
         $("#ops-connection-date").text(data.lastConnection ? new Date(data.lastConnection * 1000).toLocaleString() : '');
         const simulation = data.simulation;
         const summary = simulation && (simulation.white + ' allowed · ' + simulation.black + ' spam · ' +
-            simulation.gray + ' graylist · ' + simulation.unknown + ' would enter review');
-        const warning = [data.locked && 'Accounts locked · Check the encryption password', data.dryRun && 'Dry run · Simulation only', summary, data.error &&
+            simulation.gray + ' graylist · ' + simulation.unknown + ' for simulated review');
+        const warning = [data.locked && 'Accounts locked · Check the encryption password', data.dryRun && 'Dry run · Last completed scan', summary, data.error &&
             (data.error.reason + ' · ' + new Date(data.error.time * 1000).toLocaleString())].filter(Boolean).join(' — ');
         $("#ops-alert").prop('hidden', !warning).text(warning);
 

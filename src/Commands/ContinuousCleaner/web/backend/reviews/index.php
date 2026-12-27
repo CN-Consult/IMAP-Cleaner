@@ -1,6 +1,7 @@
 <?php
 
 use ImapCleaner\Storage\ReviewRepository;
+use ImapCleaner\Storage\DryReviews;
 use ImapCleaner\Storage\SqliteStore;
 use ImapCleaner\Commands\ContinuousCleaner\DashboardAccounts;
 
@@ -26,7 +27,9 @@ try {
     $reader = SqliteStore::read();
     $accounts = new DashboardAccounts($reader, $workers, $_GET['account'] ?? null);
     $account = $accounts->selected;
-    $writable = ($status['dryRun'] ?? true) === false;
+    $selected = array_find($accounts->accounts, static fn ($row) => $row['id'] === $account);
+    $dry = ($status['managed'] ?? false) && $selected['mode'] === 'dry';
+    $writable = !($status['dryRun'] ?? true) && empty($status['locked']);
     if ($post && !$writable) {
         respond(['error' => 'Dry mode is read-only'], 403);
     }
@@ -40,11 +43,42 @@ try {
         if (!is_int($input['id'] ?? null) || !is_string($input['choice'] ?? null) || !is_string($input['revision'] ?? null)) {
             respond(['error' => 'Invalid decision'], 400);
         }
+        if ($dry) {
+            $matched = (new DryReviews($db, $account))->decide($input['id'], $input['revision'], $input['choice']);
+            respond(['saved' => true, 'matched' => $matched]);
+        }
         $reviews->decide($input['id'], $input['choice'], $input['revision']);
         respond(['saved' => true]);
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         respond(['error' => 'Method not allowed'], 405);
+    }
+    if ($dry) {
+        $simulation = new DryReviews($db, $account);
+        $scan = $simulation->snapshot();
+        if (isset($_GET['count'])) {
+            respond(['open' => $scan['total'] ?? 0]);
+        }
+        if (isset($_GET['id'])) {
+            if (!$scan || !empty($status['locked']) || ($_GET['revision'] ?? null) !== $scan['revision']) {
+                respond(['error' => 'Simulation changed or unavailable'], 409);
+            }
+            respond($simulation->detail((int) $_GET['id'], $scan['revision']));
+        }
+        $ready = $scan && $scan['rules_hash'] === $simulation->rulesHash() && empty($status['locked']);
+        $revision = $ready ? $scan['revision'] : 'waiting-'.$account;
+        if (($_GET['known'] ?? null) === $revision && $ready) {
+            respond(['unchanged' => true, 'writable' => $writable]);
+        }
+        respond($accounts->metadata() + [
+            'dry' => true, 'ready' => $ready, 'revision' => $revision,
+            'groups' => $ready ? $simulation->groups($revision) : [],
+            'writable' => $writable && $ready, 'quarantined' => $reviews->countOpen(),
+            'locked' => !empty($status['locked']),
+        ]);
+    }
+    if (isset($_GET['revision'])) {
+        respond(['error' => 'Account mode changed'], 409);
     }
     if (isset($_GET['count'])) {
         respond(['open' => $reviews->countOpen()]);

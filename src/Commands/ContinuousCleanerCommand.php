@@ -122,7 +122,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
             $prompt ? $prompt(...) : null,
             $dry,
             $shutdown,
-            $managed ? new \ImapCleaner\Storage\ScanCache($dry ? SqliteStore::open() : $db, $id, $config->mailbox) : null
+            $managed ? new \ImapCleaner\Storage\ScanCache($dry ? SqliteStore::open() : $db, $id, $config->mailbox, ($readOnly ?? false) ? (string) getenv('IMAP_CLEANER_REVISION') : null) : null
         );
 
         $statusTracker->setAccounts([$config], $id, $dry);

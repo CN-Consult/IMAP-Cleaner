@@ -101,7 +101,7 @@ final class LargeMailboxTest extends TestCase
                     static fn (string $line) => null,
                     null,
                     true,
-                    cache: new ScanCache($this->db, 1, 'INBOX')
+                    cache: new ScanCache($this->db, 1, 'INBOX', 'abc')
                 );
                 $start = microtime(true);
                 $scanner->scan();
@@ -113,7 +113,11 @@ final class LargeMailboxTest extends TestCase
                 self::assertSame(15000, $result['simulation'][$expected]);
                 self::assertSame(['done' => 15000, 'total' => 15000], $result['progress']);
                 self::assertSame(15000, $this->db->query('SELECT COUNT(*) FROM scan_cache')->fetchColumn());
+                $queue = new \ImapCleaner\Storage\DryReviews($this->db, 1);
+                $scan = $queue->snapshot();
+                self::assertSame($result['simulation']['unknown'], $scan['total']);
                 if ($expected === 'unknown') {
+                    self::assertCount(15000, $queue->groups($scan['revision'])[0][1]);
                     $this->db->query("CREATE TRIGGER no_refetch BEFORE INSERT ON scan_cache BEGIN SELECT RAISE(FAIL,'Repeated header fetch'); END");
                     $rules->save(Rule::sender(Verdict::Spam, new MailAddress('sender@example.test')), '');
                 }

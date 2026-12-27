@@ -202,7 +202,22 @@ Neustart und Wiederherstellung bleiben Konten, Regeln, Statistiken und
 offene Aktionen erhalten. Ein langsamer IMAP-Verbindungstest blockiert
 weder das Dashboard noch den Healthcheck.
 
-### 13. Automatische Tests mit GitHub Actions
+### 13. Review Queue im Dry Run
+
+- Nach einem abgeschlossenen Dry Run die unbekannten Mails je Konto
+  gruppiert nach Absender oder Domain anzeigen. Vorschauen erst bei Bedarf
+  schreibgeschützt aus dem Posteingang laden.
+- Vor dem Speichern die Anzahl betroffener Mails anzeigen. Dauerhafte Regeln
+  für Absender, Domains und Wildcards sofort in der Simulation anwenden.
+- Simulierte und echte Fälle getrennt halten. Einmalaktionen bleiben der
+  echten Quarantäne vorbehalten.
+
+**Abnahme** — Auch bei großen Postfächern lassen sich Regeln vor der Aktivierung
+anhand echter Mails verfeinern. Ordner, Lesestatus, Trefferstatistiken und
+vorgemerkte Verschiebungen bleiben unverändert. Der aktive Worker verwendet
+die gespeicherten Regeln beim nächsten Scan.
+
+### 14. Automatische Tests mit GitHub Actions
 
 - Bei Pushes und Pull Requests PHPUnit, PHPStan und den Code-Style prüfen.
   IMAP-Integrationstests mit isolierten Dovecot-Testpostfächern ausführen.

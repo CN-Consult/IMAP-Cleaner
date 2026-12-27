@@ -57,9 +57,14 @@ final readonly class ReviewRepository
         if (!$row) {
             return null;
         }
+        return ['preview' => $row['preview']] + self::patterns($row['sender']);
+    }
+
+    public static function patterns(?string $sender): array
+    {
         $wildcards = $broad = [];
-        if ($row['sender']) {
-            foreach (Decision::options(new MailAddress($row['sender'])) as $key => $decision) {
+        if ($sender) {
+            foreach (Decision::options(new MailAddress($sender)) as $key => $decision) {
                 if (str_starts_with($key, 'black:*.')) {
                     $wildcards[] = substr($key, 6);
                     if ($decision->newRule?->isBroad()) {
@@ -68,7 +73,7 @@ final readonly class ReviewRepository
                 }
             }
         }
-        return ['preview' => $row['preview'], 'wildcards' => $wildcards, 'broad' => $broad];
+        return compact('wildcards', 'broad');
     }
 
     public function revision(array $rows): string

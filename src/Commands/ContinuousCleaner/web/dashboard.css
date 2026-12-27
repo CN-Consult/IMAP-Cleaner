@@ -223,3 +223,6 @@
     .main-header .nav-link[data-widget=fullscreen] { display: none; }
     .dashboard .col-lg-3.col-6 { flex: 0 0 100%; max-width: 100%; }
 }
+
+#rq-browse { justify-content: space-between; margin: .55rem .85rem; color: #526379; }
+#rq-browse button { background: #eef2f6; border-radius: .35rem; padding: .3rem; }

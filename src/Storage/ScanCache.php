@@ -10,8 +10,13 @@ use RuntimeException;
 
 final readonly class ScanCache
 {
-    public function __construct(private SqliteStore $db, private int $account, private string $folder)
+    public function __construct(private SqliteStore $db, private int $account, private string $folder, public ?string $revision = null)
     {
+    }
+
+    public function simulation(): ?DryReviews
+    {
+        return $this->revision === null ? null : new DryReviews($this->db, $this->account);
     }
 
     /** Skip redundant activity transactions after a worker restart. */

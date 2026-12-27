@@ -55,6 +55,11 @@ final class MailboxSession extends ImapConnection implements ImapClient
         }
     }
 
+    public function isUnread(int $uid): bool
+    {
+        return $this->findUids(['UID', (string) $uid, 'UNSEEN', 'UNDELETED']) === [$uid];
+    }
+
     public function nextUid(): int
     {
         return $this->next ?: throw new RuntimeException('Missing UIDNEXT');

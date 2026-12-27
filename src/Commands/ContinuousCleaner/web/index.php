@@ -186,7 +186,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
             <div class="info-box">
                 <span class="info-box-icon bg-warning elevation-1"><i class="fas fa-inbox"></i></span>
                 <div class="info-box-content">
-                    <span class="info-box-text">Total open reviews</span>
+                    <span class="info-box-text">Total in quarantine</span>
                     <span id="total-reviews" class="info-box-number">—</span>
                     <small id="total-accounts"></small>
                 </div>

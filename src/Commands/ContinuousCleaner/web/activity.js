@@ -84,11 +84,13 @@ $(function () {
             for (const row of workerRows) {
                 const total = result.totals[row.dataset.account];
                 if (!total) continue;
-                row.querySelector('.worker-reviews').textContent = total.pending;
+                const reviews = row.querySelector('.worker-reviews');
+                reviews.textContent = total.simulated ?? total.pending;
+                reviews.title = total.simulated == null ? 'In quarantine' : 'Dry run · simulated reviews';
                 row.querySelector('.worker-rate').textContent = total.scanned ? (100 * total.spam / total.scanned).toFixed(1) + '%' : '—';
                 row.querySelector('.worker-rate').title = 'Last ' + result.days + ' days';
             }
-            if ($('#dashboardNavLink').hasClass('active')) $('.rq-count').text(result.pending);
+            if ($('#dashboardNavLink').hasClass('active')) $('.rq-count').text(result.totals[result.account]?.simulated ?? result.pending);
             const totals = Object.values(result.totals);
             const sum = key => totals.reduce((count, row) => count + row[key], 0).toLocaleString();
             el('total-reviews').textContent = sum('pending');
@@ -97,8 +99,10 @@ $(function () {
             el('total-scanned').textContent = 'Out of ' + sum('scanned') + ' scanned';
             el('ops-rules').textContent = result.activeRules.toLocaleString();
             el('ops-wildcard-count').textContent = result.wildcardRules + (result.wildcardRules === 1 ? ' wildcard rule' : ' wildcard rules');
-            el('ops-pending').textContent = result.pending.toLocaleString();
-            el('ops-queued').textContent = result.queued + ' pending moves';
+            const simulated = result.totals[result.account]?.simulated;
+            el('ops-pending').previousElementSibling.textContent = simulated == null ? 'Open reviews' : 'Simulated reviews';
+            el('ops-pending').textContent = (simulated ?? result.pending).toLocaleString();
+            el('ops-queued').textContent = simulated == null ? result.queued + ' pending moves' : result.pending + ' in quarantine';
             for (const option of el('ops-period').options) option.disabled = Number(option.value) > result.retention;
             if (el('ops-period').selectedOptions[0].disabled) {
                 el('ops-period').value = '1';

@@ -590,6 +590,32 @@ final class CleanerTest extends TestCase
             self::assertSame([], TestMailbox::subjects('INBOX', TestMailbox::SECOND));
             $db = SqliteStore::read($this->path);
             self::assertSame(0, $db->query('SELECT COUNT(*) FROM statistics WHERE account_id=1')->fetchColumn());
+            $reviews = $url.'backend/reviews/?account=1';
+            $queue = json_decode($this->fetch($reviews, $cookie), true);
+            self::assertTrue($queue['dry']);
+            self::assertCount(4, $queue['groups']);
+            $uid = $queue['groups'][0][1][0];
+            $preview = json_decode($this->fetch($reviews.'&id='.$uid.'&revision='.$queue['revision'], $cookie), true);
+            self::assertSame('Unknown', $preview['subject']);
+            self::assertSame('Synthetic test message.', $preview['preview']);
+            $payload = ['revision' => $queue['revision'], 'id' => $uid, 'choice' => 'black:*.example.test'];
+            $this->fetch($reviews, $cookie, $payload, '', 403);
+            foreach (['allow:once', 'spam:once', 'later', 'black:*.other.test'] as $choice) {
+                $this->fetch($reviews, $cookie, ['choice' => $choice] + $payload, $matches[1], 409);
+            }
+            $this->fetch($url.'backend/reviews/?account=2', $cookie, $payload, $matches[1], 409);
+            $result = json_decode($this->fetch($reviews, $cookie, $payload, $matches[1]), true);
+            self::assertSame(3, $result['matched']);
+            $this->fetch($reviews, $cookie, $payload, $matches[1], 409);
+            self::assertSame(1, json_decode($this->fetch($reviews.'&count=1', $cookie), true)['open']);
+            $imap = TestMailbox::connect();
+            self::assertCount(4, imap_search($imap, 'UNSEEN'));
+            imap_close($imap);
+            self::assertSame([], TestMailbox::subjects('Review'));
+            self::assertSame([], TestMailbox::subjects('Spam'));
+            self::assertSame(0, $db->query('SELECT count(*) FROM messages WHERE account_id=1')->fetchColumn());
+            self::assertSame(0, $db->query('SELECT SUM(hits) FROM rules WHERE account_id=1')->fetchColumn());
+            self::assertSame(0, $db->query('SELECT COUNT(*) FROM statistics WHERE account_id=1')->fetchColumn());
             $secret = $db->query('SELECT secret FROM account_settings WHERE account_id=2')->fetchColumn();
             $worker->stop();
             TestMailbox::deliver('test@example.test', 'Locked', user: TestMailbox::SECOND);
@@ -603,6 +629,8 @@ final class CleanerTest extends TestCase
             $worker = $start($password);
             $states = $this->waitForWorkers($worker, $idle);
             self::assertSame('Updated', $states[0]['account']['accountName']);
+            self::assertSame(3, $states[0]['simulation']['black']);
+            self::assertSame(1, $states[0]['simulation']['unknown']);
             self::assertTrue($states[0]['dryRun']);
             self::assertSame([], TestMailbox::subjects('INBOX', TestMailbox::SECOND));
             $items = $get()['items'];
@@ -612,6 +640,14 @@ final class CleanerTest extends TestCase
             $post(['action' => 'remove'] + $get()['items'][1]);
             self::assertCount(1, $get()['items']);
             self::assertNull($db->query('SELECT secret FROM account_settings WHERE account_id=2')->fetchColumn());
+            $remaining = json_decode($this->fetch($reviews, $cookie), true);
+            $last = $remaining['groups'][0][1][0];
+            $post(['action' => 'mode', 'mode' => 'paused'] + $get()['items'][0]);
+            $this->fetch($reviews.'&id='.$last.'&revision='.$remaining['revision'], $cookie, null, '', 409);
+            $this->fetch($reviews, $cookie, [
+                'id' => $last, 'choice' => 'white:sender', 'revision' => $remaining['revision'],
+            ], $matches[1], 409);
+            self::assertSame(0, $db->query('SELECT count(*) FROM dry_reviews WHERE account_id=1')->fetchColumn());
         } finally {
             $worker->stop();
         }

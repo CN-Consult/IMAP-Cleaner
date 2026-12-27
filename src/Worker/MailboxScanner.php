@@ -42,6 +42,7 @@ final class MailboxScanner
     public function scan(): void
     {
         $this->status->updateStatus('loading rules');
+        $rulesHash = $this->dryRun ? $this->cache?->simulation()?->rulesHash() : null;
         $decisions = new DecisionService(
             $this->rules,
             $this->config->spamTargetFolder,
@@ -53,13 +54,13 @@ final class MailboxScanner
         $client = $this->server->open($this->config->mailbox, $this->dryRun);
         try {
             $this->status->connected();
-            $this->processUnread($client, $decisions);
+            $this->processUnread($client, $decisions, $rulesHash);
         } finally {
             $client->disconnect();
         }
     }
 
-    private function processUnread(ImapClient $client, DecisionService $decisions): void
+    private function processUnread(ImapClient $client, DecisionService $decisions, ?string $rulesHash): void
     {
         $this->status->updateStatus('processing');
         if (!$this->dryRun && !$client->uidValidity) {
@@ -72,6 +73,7 @@ final class MailboxScanner
         }
         $this->allowed = array_intersect_key($this->allowed, array_flip($uids));
         $simulation = array_fill_keys(array_column(Verdict::cases(), 'value'), 0);
+        $unknown = [];
         $handled = $done = 0;
         $total = count($uids);
         $this->status->progress(0, $total);
@@ -102,6 +104,9 @@ final class MailboxScanner
                 $verdict = $decisions->process($client, $uid, $message, $choice);
                 $target = $decisions->target($verdict);
                 $simulation[$verdict->value]++;
+                if ($rulesHash !== null && $verdict === Verdict::Review) {
+                    $unknown[] = $uid;
+                }
                 if (!$this->cache) {
                     ($this->log)(($this->dryRun ? 'Dry run: ' : '')."UID $uid: $verdict->value".($target === null ? '' : " -> $target"));
                 }
@@ -122,6 +127,9 @@ final class MailboxScanner
             $this->status->progress($done, $total);
         }
         if ($this->dryRun) {
+            if ($rulesHash !== null && !$this->cache->simulation()->publish($this->cache->revision, $client->uidValidity, $rulesHash, $unknown)) {
+                return;
+            }
             $this->status->simulation($simulation);
         }
     }
