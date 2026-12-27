@@ -88,6 +88,9 @@ dem Smartphone. Sie überleben einen Reload. Der Worker läuft parallel weiter.
 
 ## Produktivbetrieb
 
+Endgültiges Löschen bleibt eine separate, ausdrücklich aktivierte Funktion
+mit Aufbewahrungsfrist.
+
 ### 7. Regelverwaltung · v2.0.0-beta.2
 
 - Suchen, filtern, anlegen, bearbeiten, deaktivieren und löschen.
@@ -138,28 +141,54 @@ weder vertauschte Nachrichten noch doppelt ausgeführte Aktionen.
 nichts doppelt. Fehlerhafte Dateien hinterlassen keine Teilimporte. Die
 Statistiken anderer Konten und die laufenden Worker-Zähler bleiben erhalten.
 
-### 10. Docker und Coolify · v2.0.0-rc.1
+### 10. Account-Verwaltung und Einstellungen in der Web-UI
 
-- Multi-Stage-Image mit Webserver und überwachtem Worker in einem Container
-  ohne Root-Rechte bereitstellen. Healthchecks für beide einrichten.
-- Umgebungsvariablen, persistentes Volume unter `/data`, Migrationen,
-  Anmeldung, Session-Schutz, Backup und Restore prüfen.
-- Coolify-Deployment dokumentieren und Builds und Tests über GitHub Actions automatisieren.
+- Die Weboberfläche auch ohne konfiguriertes Postfach starten. Konten
+  anlegen, bearbeiten, pausieren, aktivieren und entfernen. Die bestehende
+  INI-Konfiguration weiterhin unterstützen.
+- IMAP-Verbindung testen, Ordner abrufen und Zielordner auswählen.
+  Scan-Intervall und Dry-Run-Modus pro Konto konfigurieren.
+- IMAP-Passwörter verschlüsselt in SQLite speichern. Das separate
+  Verschlüsselungspasswort zur Laufzeit als Umgebungsvariable bereitstellen
+  und getrennt von der Datenbank sichern.
+- Neue Konten zunächst pausieren. Regeln und Statistiken vor dem ersten
+  Scan importieren und den produktiven Betrieb ausdrücklich aktivieren.
 
-**Abnahme** — Deployment aus Git, Updates, Neustarts, Fehlererholung und
-Wiederherstellung funktionieren ohne Datenverlust. Keine Zugangsdaten im Image.
+**Abnahme** — Zwei Testkonten lassen sich vollständig im Browser einrichten
+und unabhängig steuern. Ein Dry Run verändert keine Mails. Ein Neustart
+erhält Einstellungen und Aktivierungszustand. Bei fehlendem oder falschem
+Verschlüsselungspasswort bleiben die gespeicherten Zugangsdaten intakt
+und die betroffenen Worker greifen nicht auf die Postfächer zu.
 
-## Weiterentwicklung
+### 11. Produktionsimage für Docker und Coolify
 
-### 11. Praxistest und Komfort · v2.0.0
+- Coolify baut das Image aus dem Git-Repository mit dem Dockerfile.
+  Ein schlankes Multi-Stage-Image enthält die Weboberfläche, den Worker
+  Manager und die Konto-Worker. Alle Prozesse laufen ohne Root-Rechte.
+  Testserver, Testdaten und Zugangsdaten bleiben außerhalb des Images.
+- Den Dienst im Homelab über einen internen DNS-Namen mit HTTPS hinter
+  dem Reverse Proxy betreiben. Zugriff nur im LAN oder per VPN vorsehen.
+  Die Wahl des Webservers bleibt offen.
+- Prozessüberwachung und Healthchecks für Weboberfläche und Worker
+  einrichten. Den Ausfall eines IMAP-Kontos getrennt vom Zustand des
+  Containers behandeln.
+- Das persistente Volume unter `/data`, Umgebungsvariablen, Anmeldung,
+  Session-Schutz, Migrationen, Backup und Wiederherstellung prüfen.
+  Einrichtung und Updates in Coolify dokumentieren.
 
-Nach dem Praxistest priorisieren wir optionale Verbesserungen wie
-Regelvorschläge, Zusammenführen redundanter Regeln, Tastatursteuerung,
-Rückgängig-Funktion, Benachrichtigungen, Statistikbereinigung,
-IMAP IDLE, vertrauenswürdige Authentifizierungsergebnisse und Dark Mode.
-Endgültiges Löschen bleibt eine separate, ausdrücklich aktivierte Funktion
-mit Aufbewahrungsfrist.
+**Abnahme** — Coolify kann das Image aus Git bauen und starten. Nach Update,
+Neustart und Wiederherstellung bleiben Konten, Regeln, Statistiken und
+offene Aktionen erhalten. Ein langsamer IMAP-Verbindungstest blockiert
+weder das Dashboard noch den Healthcheck.
 
-**Abnahme** — Der Dauerbetrieb ist im Praxistest stabil. Für jede ausgewählte
-Erweiterung gibt es einen reproduzierbaren Test. Ungewählte Ideen bleiben
-im Backlog und blockieren die Freigabe nicht.
+### 12. Automatische Tests mit GitHub Actions
+
+- Bei Pushes und Pull Requests PHPUnit, PHPStan und den Code-Style prüfen.
+  IMAP-Integrationstests mit isolierten Dovecot-Testpostfächern ausführen.
+- Die Testumgebung ohne produktive Zugangsdaten bereitstellen.
+  GitHub Actions baut und veröffentlicht keine Docker-Images.
+  Der Image-Build bleibt vollständig bei Coolify.
+
+**Abnahme** — Die Prüfungen laufen auf einem frischen Checkout ohne lokale
+Konfiguration. Fehler sind im jeweiligen Prüfschritt sichtbar. Der Workflow
+benötigt weder Registry-Zugang noch Deployment-Zugangsdaten.
