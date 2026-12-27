@@ -26,7 +26,7 @@ final class ManagedWorker
         $this->state = [
             'account' => $account, 'status' => 'starting', 'timestamp' => time(),
             'lastSuccessfulScan' => null, 'lastConnection' => null, 'nextScan' => null, 'error' => null,
-            'runtimeHuman' => '—', 'memUsageHuman' => '—', 'simulation' => null,
+            'runtimeHuman' => '—', 'memUsageHuman' => '—', 'simulation' => null, 'progress' => null,
         ];
         $cmd = [PHP_BINARY, dirname(__DIR__, 2).'/imap-cleaner.php', 'mailbox:continuousCleaner', '-n', '--no-web'];
         $env = ['IMAP_CLEANER_CHILD' => $key, 'IMAP_CLEANER_WEB_PASSWORD' => false];

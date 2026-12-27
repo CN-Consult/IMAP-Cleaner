@@ -59,6 +59,12 @@ class StatusTracker
         $this->heartbeat(true);
     }
 
+    public function progress(int $done, int $total): void
+    {
+        $this->status->progress = compact('done', 'total');
+        $this->heartbeat($done === $total);
+    }
+
     public function simulation(array $counts): void
     {
         $this->status->simulation = $counts;
@@ -70,7 +76,7 @@ class StatusTracker
         $this->heartbeat(true);
     }
 
-    public function failure(bool $connection): string
+    public function failure(bool $connection, bool $boundaryChanged = false): string
     {
         $reason = $connection ? 'IMAP connection failed' : match ($this->status->status) {
             'connecting' => 'IMAP login or mailbox selection failed',
@@ -78,6 +84,9 @@ class StatusTracker
             'processing reviews' => 'Quarantine synchronization failed',
             default => 'Inbox processing failed',
         };
+        if ($boundaryChanged) {
+            $reason = 'Mailbox identity changed. Pause and reset the new arrivals starting point in Accounts.';
+        }
         $this->status->error = ['reason' => $reason, 'time' => time()];
         return $reason;
     }

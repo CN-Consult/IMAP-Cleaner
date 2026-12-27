@@ -16,7 +16,7 @@ final readonly class AccountSettings
     public function listing(): array
     {
         return $this->db->query(
-            "SELECT a.id,a.name,a.email,a.server,a.port,s.mailbox,s.review,s.spam,s.gray,s.interval_seconds,s.mode,s.revision
+            "SELECT a.id,a.name,a.email,a.server,a.port,s.mailbox,s.review,s.spam,s.gray,s.interval_seconds,s.mode,s.revision,s.scope,s.scan_days,s.scan_date
              FROM accounts a JOIN account_settings s ON a.id=s.account_id WHERE mode!='removed' ORDER BY a.id"
         )->fetchAll();
     }
@@ -137,6 +137,7 @@ final readonly class AccountSettings
                 throw new LogicException('Pause the account first.');
             }
             if ($action === 'remove' && $old) {
+                $this->db->query('DELETE FROM scan_cache WHERE account_id=?', [$old['id']]);
                 $this->db->query("UPDATE account_settings SET mode='removed',secret=NULL,revision=? WHERE account_id=?", [$revision, $old['id']]);
                 return $old['id'];
             }
@@ -146,6 +147,16 @@ final readonly class AccountSettings
             [$server, $port, $email, $password] = $this->connection($input, $vault);
             $name = self::text($input, 'name');
             $interval = self::number($input, 'interval_seconds', 10, 86400);
+            $scope = $input['scope'] ?? $old['scope'] ?? 'all';
+            if (!in_array($scope, ['all','days','since','new'], true)) {
+                throw new InvalidArgumentException('Invalid scan scope.');
+            }
+            $days = $scope === 'days' ? self::number($input, 'scan_days', 1, 36500) : null;
+            $date = $scope === 'since' ? self::text($input, 'scan_date') : null;
+            if ($date !== null && (!preg_match('/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/D', $date)
+                || \DateTimeImmutable::createFromFormat('!Y-m-d', $date)?->format('Y-m-d') !== $date)) {
+                throw new InvalidArgumentException('Choose a valid start date.');
+            }
             $folders = [];
             foreach (['mailbox','review','spam','gray'] as $field) {
                 $folders[] = self::text($input, $field);
@@ -183,6 +194,11 @@ final readonly class AccountSettings
                  mailbox=excluded.mailbox,review=excluded.review,spam=excluded.spam,gray=excluded.gray,
                  interval_seconds=excluded.interval_seconds,mode='paused',revision=excluded.revision",
                 [$id, $secret, ...$folders, $interval, $revision]
+            );
+            $keepStart = empty($input['reset_start']) && $scope === 'new' && ($old['scope'] ?? null) === 'new' && $old['mailbox'] === $folders[0];
+            $this->db->query(
+                'UPDATE account_settings SET scope=?,scan_days=?,scan_date=?,start_validity=?,start_uid=? WHERE account_id=?',
+                [$scope, $days, $date, $keepStart ? $old['start_validity'] : null, $keepStart ? $old['start_uid'] : null, $id]
             );
             return $id;
         });

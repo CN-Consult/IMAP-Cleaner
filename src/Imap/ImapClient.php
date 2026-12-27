@@ -8,7 +8,12 @@ interface ImapClient
     public ?int $uidValidity { get; }
 
     /** @return list<int> Unseen, undeleted messages in ascending UID order. */
-    public function unreadUids(): array;
+    public function unreadUids(?string $since = null, ?int $minimumUid = null): array;
+
+    public function nextUid(): int;
+
+    /** @return array<int,string> Headers keyed by UID. */
+    public function readHeaders(array $uids): array;
 
     /** @return list<int> All undeleted messages, including messages read elsewhere. */
     public function activeUids(): array;

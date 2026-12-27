@@ -160,7 +160,7 @@ erhält Einstellungen und Aktivierungszustand. Bei fehlendem oder falschem
 Verschlüsselungspasswort bleiben die gespeicherten Zugangsdaten intakt
 und die betroffenen Worker greifen nicht auf die Postfächer zu.
 
-### 11. Performance und große Postfächer
+### 11. Performance und große Postfächer · v2.0.0-beta.7
 
 - Pro Konto alle ungelesenen Mails, die letzten X Tage, ein Startdatum
   oder nur neue Mails ab Aktivierung auswählen.

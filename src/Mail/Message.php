@@ -8,7 +8,8 @@ final readonly class Message
         public MailAddress $sender,
         public string $displayName,
         public string $subject,
-        public \DateTimeImmutable $date
+        public \DateTimeImmutable $date,
+        private ?string $legacyId = null
     ) {
     }
 
@@ -21,6 +22,6 @@ final readonly class Message
     /** Preserve the keys of already counted messages in the JSON statistics. */
     public function uniqueIdentifier(): string
     {
-        return md5(implode('+', [$this->printableFrom(), $this->subject, $this->date->format('Y-m-d_H:is')]));
+        return $this->legacyId ?? md5(implode('+', [$this->printableFrom(), $this->subject, $this->date->format('Y-m-d_H:is')]));
     }
 }

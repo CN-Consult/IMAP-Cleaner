@@ -24,14 +24,14 @@ final class MailboxScannerTest extends TestCase
         $original = $this->createMock(ImapClient::class);
         $original->method(PropertyHook::get('uidValidity'))->willReturn(1);
         $original->method('unreadUids')->willReturn([5]);
-        $original->expects($this->once())->method('readHeader')->with(5)->willReturn("From: friend@example.org\r\n");
+        $original->expects($this->once())->method('readHeaders')->with([5])->willReturn([5 => "From: friend@example.org\r\n"]);
         $original->expects($this->never())->method('moveOne');
         $original->expects($this->exactly(2))->method('disconnect');
 
         $replacement = $this->createMock(ImapClient::class);
         $replacement->method(PropertyHook::get('uidValidity'))->willReturn(2);
         $replacement->method('unreadUids')->willReturn([5]);
-        $replacement->expects($this->once())->method('readHeader')->with(5)->willReturn("From: stranger@example.org\r\n");
+        $replacement->expects($this->once())->method('readHeaders')->with([5])->willReturn([5 => "From: stranger@example.org\r\n"]);
         $replacement->expects($this->once())->method('moveOne')->with(5, 'Review');
         $replacement->expects($this->once())->method('disconnect');
 

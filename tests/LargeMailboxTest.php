@@ -1,0 +1,129 @@
+<?php
+
+use ImapCleaner\Classification\Rule;
+use ImapCleaner\Classification\Verdict;
+use ImapCleaner\Imap\ImapServer;
+use ImapCleaner\Mail\MailAddress;
+use ImapCleaner\Statistics\Database;
+use ImapCleaner\Storage\ScanCache;
+use ImapCleaner\Storage\SqliteRuleRepository;
+use ImapCleaner\Storage\SqliteStore;
+use ImapCleaner\Worker\AccountConfiguration;
+use ImapCleaner\Worker\MailboxScanner;
+use ImapCleaner\Worker\StatusTracker;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__.'/TestMailbox.php';
+
+final class LargeMailboxTest extends TestCase
+{
+    private string $path;
+    private SqliteStore $db;
+
+    protected function tearDown(): void
+    {
+        if (isset($this->path)) {
+            unlink($this->path);
+        }
+    }
+
+    private ImapServer $server;
+    private ScanCache $cache;
+
+    protected function setUp(): void
+    {
+        if (!is_dir('/tmp/test-mail') || is_link('/app/data')) {
+            self::markTestSkipped('Requires isolated Dovecot');
+        }
+        TestMailbox::reset();
+        $this->path = tempnam('/tmp', 'scan-db');
+        $this->db = SqliteStore::open($this->path);
+        $this->db->query("INSERT INTO accounts(id,server,port,email,name) VALUES(1,'localhost',993,'cleaner@example.test','Test')");
+        $this->db->query("INSERT INTO account_settings(account_id,secret,mailbox,review,spam,gray,interval_seconds,mode,revision)
+            VALUES(1,'fixture','INBOX','Review','Spam','Graylist',20,'dry','abc')");
+        $this->server = new ImapServer('localhost', 993, TestMailbox::USER, 'test-only');
+        $this->cache = new ScanCache($this->db, 1, 'INBOX');
+    }
+
+    private function candidates(): array
+    {
+        $client = $this->server->open('INBOX', true);
+        try {
+            return $this->cache->candidates($client);
+        } finally {
+            $client->disconnect();
+        }
+    }
+
+    public function testScopeBoundaries(): void
+    {
+        TestMailbox::deliver('a@example.test', 'older', '-3 days');
+        TestMailbox::deliver('a@example.test', 'yesterday', '-1 day');
+        TestMailbox::deliver('a@example.test', 'today');
+        $all = $this->candidates();
+        self::assertCount(3, $all);
+        $this->db->query("UPDATE account_settings SET scope='days',scan_days=1");
+        self::assertSame([$all[2]], $this->candidates());
+        $this->db->query("UPDATE account_settings SET scope='since',scan_date=?", [date('Y-m-d', strtotime('-1 day'))]);
+        self::assertSame(array_slice($all, 1), $this->candidates());
+        $this->db->query("UPDATE account_settings SET scope='new'");
+        self::assertSame([], $this->candidates());
+        TestMailbox::deliver('a@example.test', 'arrived', '-1 year');
+        $this->cache = new ScanCache($this->db, 1, 'INBOX');
+        self::assertCount(1, $this->candidates());
+        $this->db->query('UPDATE account_settings SET start_validity=0');
+        $this->expectException(RuntimeException::class);
+        $this->candidates();
+    }
+
+    public function testLargeDryRun(): void
+    {
+        $time = time();
+        for ($i = 1; $i <= 15000; ++$i) {
+            $path = "/tmp/test-mail/Maildir/new/$time.M$i.test";
+            file_put_contents($path, "From: sender@example.test\nSubject: Test $i\nDate: ".date(DATE_RFC2822)."\n\nSynthetic.\n");
+            chown($path, 10001);
+        }
+        $config = AccountConfiguration::createFromConfig(parse_ini_file(__DIR__.'/fixtures/account.ini'));
+
+        $status = tempnam('/tmp', 'scan');
+        try {
+            foreach (['unknown', 'black'] as $expected) {
+                $this->db = SqliteStore::open($this->path);
+                $rules = new SqliteRuleRepository($this->db, 1);
+                $tracker = new StatusTracker($status);
+                $scanner = new MailboxScanner(
+                    $config,
+                    $this->server,
+                    $rules,
+                    new Database($this->db, 1),
+                    $tracker,
+                    static fn (string $line) => null,
+                    null,
+                    true,
+                    cache: new ScanCache($this->db, 1, 'INBOX')
+                );
+                $start = microtime(true);
+                $scanner->scan();
+                if (getenv('SCAN_TIMINGS')) {
+                    fwrite(STDERR, sprintf("15k %s %.3fs\n", $expected, microtime(true) - $start));
+                }
+                $tracker->schedule(20, 'idle');
+                $result = json_decode(file_get_contents($status), true);
+                self::assertSame(15000, $result['simulation'][$expected]);
+                self::assertSame(['done' => 15000, 'total' => 15000], $result['progress']);
+                self::assertSame(15000, $this->db->query('SELECT COUNT(*) FROM scan_cache')->fetchColumn());
+                if ($expected === 'unknown') {
+                    $this->db->query("CREATE TRIGGER no_refetch BEFORE INSERT ON scan_cache BEGIN SELECT RAISE(FAIL,'Repeated header fetch'); END");
+                    $rules->save(Rule::sender(Verdict::Spam, new MailAddress('sender@example.test')), '');
+                }
+            }
+            self::assertCount(15000, $this->candidates());
+            self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM statistics')->fetchColumn());
+            self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM reviews')->fetchColumn());
+        } finally {
+            unlink($status);
+            TestMailbox::reset();
+        }
+    }
+}

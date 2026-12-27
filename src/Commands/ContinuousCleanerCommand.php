@@ -121,7 +121,8 @@ class ContinuousCleanerCommand extends BaseImapCommand
             static fn (string $line) => $_output->writeln($line, OutputInterface::OUTPUT_RAW),
             $prompt ? $prompt(...) : null,
             $dry,
-            $shutdown
+            $shutdown,
+            $managed ? new \ImapCleaner\Storage\ScanCache($dry ? SqliteStore::open() : $db, $id, $config->mailbox) : null
         );
 
         $statusTracker->setAccounts([$config], $id, $dry);
@@ -158,7 +159,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
                 $wait = $retry;
                 $retry = min(60, $retry * 2);
                 $connection = $e instanceof ImapConnectionException;
-                $reason = $statusTracker->failure($connection);
+                $reason = $statusTracker->failure($connection, $e instanceof \ImapCleaner\Worker\ScanBoundaryChanged);
                 $failed = true;
                 $statusTracker->schedule($wait, $connection ? 'reconnecting' : 'retrying');
                 try {

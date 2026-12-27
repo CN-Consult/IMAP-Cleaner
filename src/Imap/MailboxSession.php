@@ -11,6 +11,7 @@ use RuntimeException;
 final class MailboxSession extends ImapConnection implements ImapClient
 {
     public private(set) ?int $uidValidity = null;
+    private ?int $next = null;
     private array $extensions;
     private string $folder;
     private bool $readOnly;
@@ -28,6 +29,9 @@ final class MailboxSession extends ImapConnection implements ImapClient
             $session->extensions = array_map(static fn ($token) => strtoupper($token->value), $session->capability()->tokensAfter(2));
             $responses = $readOnly ? $session->examine($folder) : $session->select($folder);
             foreach ($responses as $line) {
+                if (preg_match('/\[UIDNEXT (\d+)\]/i', (string) $line, $match)) {
+                    $session->next = (int) $match[1];
+                }
                 if (preg_match('/\[UIDVALIDITY (\d+)\]/i', (string) $line, $match)) {
                     $session->uidValidity = (int) $match[1];
                 }
@@ -39,9 +43,23 @@ final class MailboxSession extends ImapConnection implements ImapClient
         }
     }
 
-    public function unreadUids(): array
+    public function nextUid(): int
     {
-        return $this->findUids(['UNSEEN', 'UNDELETED']);
+        return $this->next ?: throw new RuntimeException('Missing UIDNEXT');
+    }
+
+    public function unreadUids(?string $since = null, ?int $minimumUid = null): array
+    {
+        $criteria = ['UNSEEN', 'UNDELETED'];
+        if ($since !== null) {
+            array_push($criteria, 'SINCE', $since);
+        }
+        if ($minimumUid !== null) {
+            array_push($criteria, 'UID', $minimumUid.':*');
+        }
+        $uids = $this->findUids($criteria);
+        // IMAP ranges are bidirectional. N:* may include the last old UID.
+        return $minimumUid === null ? $uids : array_values(array_filter($uids, static fn ($uid) => $uid >= $minimumUid));
     }
 
     public function activeUids(): array
@@ -77,19 +95,27 @@ final class MailboxSession extends ImapConnection implements ImapClient
 
     public function readHeader(int $uid): string
     {
-        foreach ($this->bodyHeader($uid, true) as $response) {
+        return $this->readHeaders([$uid])[$uid] ?? throw new RuntimeException("Missing header for UID $uid");
+    }
+
+    public function readHeaders(array $uids): array
+    {
+        $headers = [];
+        if (!$uids) {
+            return [];
+        }
+        foreach ($this->bodyHeader($uids, true) as $response) {
             $fields = $response->tokenAt(3);
             if (!$fields instanceof \DirectoryTree\ImapEngine\Connection\Responses\Data\ListData) {
                 continue;
             }
-            if ((int) $fields->lookup('UID')?->value === $uid) {
-                $header = $fields->lookup('[HEADER]')?->value;
-                if (is_string($header)) {
-                    return $header;
-                }
+            $uid = (int) $fields->lookup('UID')?->value;
+            $header = $fields->lookup('[HEADER]')?->value;
+            if (is_string($header) && in_array($uid, $uids, true)) {
+                $headers[$uid] = $header;
             }
         }
-        throw new RuntimeException("Missing header for UID $uid");
+        return $headers;
     }
 
     private function requireExtension(string $name): void

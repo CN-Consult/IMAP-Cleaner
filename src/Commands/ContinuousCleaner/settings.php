@@ -25,6 +25,19 @@
                     <label>Scan interval (seconds)<input class="form-control" name="interval_seconds" type="number" min="10" max="86400" value="20" required></label>
                 </div>
                 <div class="ac-test"><button type="button" class="btn rl-light" id="ac-test"><i class="fas fa-plug mr-1"></i> Test &amp; load folders</button><small id="ac-result" role="status"></small></div>
+                <h3>Scan scope</h3>
+                <div class="ac-grid">
+                    <label>Unread mail to check<select class="custom-select" name="scope">
+                        <option value="all">All unread mail</option>
+                        <option value="days">Last N days</option>
+                        <option value="since">From a specific date</option>
+                        <option value="new">New arrivals only</option>
+                    </select></label>
+                    <label hidden>Days including today<input class="form-control" type="number" name="scan_days" min="1" max="36500" value="30" required disabled></label>
+                    <label hidden>Received on or after<input class="form-control" type="date" name="scan_date" min="1000-01-01" max="9999-12-31" required disabled></label>
+                </div>
+                <label id="ac-reset" class="mt-2 mb-0" hidden><input type="checkbox" name="reset_start"> Restart from the next connection and skip all existing mail</label>
+                <p id="ac-scope-note" class="rq-sub mt-2"></p>
                 <h3>Mailbox folders</h3>
                 <div class="ac-grid">
                     <?php foreach (['mailbox' => 'Inbox', 'review' => 'Review / quarantine', 'spam' => 'Spam', 'gray' => 'Graylist'] as $key => $label) : ?>

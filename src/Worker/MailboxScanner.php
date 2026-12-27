@@ -13,6 +13,7 @@ use ImapCleaner\Mail\MailParseException;
 use ImapCleaner\Mail\Message;
 use ImapCleaner\Statistics\Database;
 use ImapCleaner\Storage\RuleRepository;
+use ImapCleaner\Storage\ScanCache;
 
 final class MailboxScanner
 {
@@ -33,7 +34,8 @@ final class MailboxScanner
         private Closure $log,
         private ?Closure $prompt,
         private bool $dryRun,
-        private ?Shutdown $shutdown = null
+        private ?Shutdown $shutdown = null,
+        private ?ScanCache $cache = null
     ) {
     }
 
@@ -63,54 +65,89 @@ final class MailboxScanner
         if (!$this->dryRun && !$client->uidValidity) {
             throw new \RuntimeException('Missing UIDVALIDITY');
         }
-        $uids = $client->unreadUids();
+        $uids = $this->cache?->candidates($client) ?? $client->unreadUids();
         if (!$client->uidValidity || $client->uidValidity !== $this->uidValidity) {
             $this->allowed = [];
             $this->uidValidity = $client->uidValidity;
         }
         $this->allowed = array_intersect_key($this->allowed, array_flip($uids));
-        $parser = new HeaderParser();
         $simulation = array_fill_keys(array_column(Verdict::cases(), 'value'), 0);
-        $handled = 0;
-        foreach (array_reverse($uids) as $uid) {
+        $handled = $done = 0;
+        $total = count($uids);
+        $this->status->progress(0, $total);
+        foreach (array_chunk(array_reverse($uids), 100) as $batch) {
             if ($this->shutdown?->requested) {
-                break;
+                return;
             }
-            $this->status->heartbeat();
-            if (isset($this->allowed[$uid]) && $decisions->classify($this->allowed[$uid]) === Verdict::Allow) {
-                continue;
-            }
-
-            try {
-                $message = $parser->parse($client->readHeader($uid));
-            } catch (MailParseException $e) {
-                ($this->log)("UID $uid: ".$e->getMessage().'. Sending to review.');
-                $message = null;
-            }
-
-            $choice = null;
-            if ($this->prompt && $message && $decisions->classify($message->sender) === Verdict::Review) {
-                $this->status->updateStatus('awaiting decision');
-                $choice = ($this->prompt)($message);
-                $this->status->updateStatus('processing');
-            }
-            $verdict = $decisions->process($client, $uid, $message, $choice);
-            $target = $decisions->target($verdict);
-            $simulation[$verdict->value]++;
-            ($this->log)(($this->dryRun ? 'Dry run: ' : '')."UID $uid: $verdict->value".($target === null ? '' : " -> $target"));
-            if (!$this->dryRun) {
-                $rule = $message ? $decisions->matchingRule($message->sender) : null;
-                $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target, $rule, $choice);
-                if ($verdict === Verdict::Allow && $message) {
-                    $this->allowed[$uid] = $message->sender;
+            $pending = [];
+            foreach ($batch as $uid) {
+                if (!isset($this->allowed[$uid]) || $decisions->classify($this->allowed[$uid]) !== Verdict::Allow) {
+                    $pending[] = $uid;
                 }
             }
-            if ($target !== null && ++$handled >= 200) {
-                break;
+            $done += count($batch) - count($pending);
+            $messages = $this->messages($client, $pending);
+            $recorded = !$this->dryRun && $pending ? $this->cache?->recordedAllows($client->uidValidity, $pending) : [];
+            foreach ($pending as $uid) {
+                if ($this->shutdown?->requested) {
+                    return;
+                }
+                $message = $messages[$uid];
+                $choice = null;
+                if ($this->prompt && $message && $decisions->classify($message->sender) === Verdict::Review) {
+                    $this->status->updateStatus('awaiting decision');
+                    $choice = ($this->prompt)($message);
+                    $this->status->updateStatus('processing');
+                }
+                $verdict = $decisions->process($client, $uid, $message, $choice);
+                $target = $decisions->target($verdict);
+                $simulation[$verdict->value]++;
+                if (!$this->cache) {
+                    ($this->log)(($this->dryRun ? 'Dry run: ' : '')."UID $uid: $verdict->value".($target === null ? '' : " -> $target"));
+                }
+                if (!$this->dryRun) {
+                    if ($verdict !== Verdict::Allow || !isset($recorded[$uid])) {
+                        $rule = $message ? $decisions->matchingRule($message->sender) : null;
+                        $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target, $rule, $choice);
+                    }
+                    if ($verdict === Verdict::Allow && $message) {
+                        $this->allowed[$uid] = $message->sender;
+                    }
+                }
+                $this->status->progress(++$done, $total);
+                if (!$this->dryRun && $target !== null && ++$handled >= 200) {
+                    return;
+                }
             }
+            $this->status->progress($done, $total);
         }
         if ($this->dryRun) {
             $this->status->simulation($simulation);
         }
+    }
+
+    private function messages(ImapClient $client, array $uids): array
+    {
+        if (!$uids) {
+            return [];
+        }
+        $cached = $this->cache?->load($client->uidValidity, $uids) ?? [];
+        $missing = array_values(array_diff($uids, array_keys($cached)));
+        if (!$missing) {
+            return $cached;
+        }
+        $headers = $client->readHeaders($missing);
+        $parser = new HeaderParser();
+        $fresh = [];
+        foreach ($missing as $uid) {
+            $header = $headers[$uid] ?? throw new \RuntimeException("Missing header for UID $uid");
+            try {
+                $fresh[$uid] = $parser->parse($header);
+            } catch (MailParseException $e) {
+                $fresh[$uid] = null;
+            }
+        }
+        $this->cache?->save($client->uidValidity, $fresh);
+        return $cached + $fresh;
     }
 }

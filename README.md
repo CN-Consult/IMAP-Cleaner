@@ -137,11 +137,33 @@ an empty database, sign in and open **Settings → Accounts**.
 2. Choose **Test & load folders**. This connects to IMAP to list folders.
    Select four distinct existing folders for inbox, review, spam and graylist.
 3. Save the paused account. Import rules and historical statistics as needed.
-4. Choose **Dry run** to inspect the last simulated batch of unread mail.
+4. Choose **Dry run** to inspect the simulation for all matching unread mail.
    No moves, rule changes or statistics are recorded by a dry worker.
 5. Choose **Activate** and confirm to allow moves and processing of queued
    actions. Pause before editing or removing. Wait for the worker to stop
    before changing settings. An operation already in progress may finish.
+
+### Scan scope and progress
+
+Pause and edit an account to select the unread messages to check. Existing
+accounts keep **All unread mail**. **Last N days** includes today. **From
+a specific date** includes that day. Both use IMAP delivery dates (SINCE)
+and calendar days, independent of the sender's Date header. **New arrivals
+only** saves UIDNEXT on the first successful inbox connection, including
+a dry run. Mail arriving during a pause remains eligible. Changing the inbox
+or leaving this scope resets the boundary. If UIDVALIDITY changes, this
+mode stops processing until you pause, edit and reset the starting point.
+Resetting skips mail already present at the next connection. The scope
+applies to inbox scans only. Existing review actions are independent.
+
+Each scan searches for unread, undeleted UIDs. Web-managed accounts cache
+sender, date and a legacy statistics identifier in SQLite, including in dry
+mode. No subject or body is stored in this cache. Treat the database and
+backups as private. The next scan discards entries outside the current set.
+Remaining messages are reclassified against current rules locally. Up to
+100 missing headers are fetched together. Dashboard progress covers the
+current scan. Dry runs examine the full selection. Active runs move up to
+200 messages per scan, newest UIDs first, then wait for the scan interval.
 
 The server, port and login identify the mailbox. For another endpoint, add
 a new account and supply its password. Removing a paused account clears

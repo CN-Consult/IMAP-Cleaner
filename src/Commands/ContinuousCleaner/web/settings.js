@@ -49,11 +49,11 @@ $(function () {
             title.append(text('span', data.locked ? 'Locked' : labels[row.mode], 'ops-pill ' + (data.locked ? 'rl-black' : colors[row.mode])));
             const state = worker?.status || 'starting';
             details.append(title, text('div', row.email), text('div', row.server + ':' + row.port +
-                ' · Every ' + row.interval_seconds + 's · ' + state, 'rq-sub'));
+                ' · Every ' + row.interval_seconds + 's · ' + scopeLabel(row) + ' · ' + state, 'rq-sub'));
             if (worker?.simulation) {
                 const result = worker.simulation;
-                details.append(text('div', 'Last dry run · ' + result.white + ' allowed · ' + result.black +
-                    ' spam · ' + result.gray + ' graylist · ' + result.unknown + ' for review', 'rq-sub'));
+                details.append(text('div', 'Simulation only · ' + result.white + ' allowed · ' + result.black +
+                    ' spam · ' + result.gray + ' graylist · ' + result.unknown + ' would enter review', 'rq-sub'));
             }
             if (worker?.error) details.append(text('div', worker.error.reason, 'text-danger'));
             const actions = text('div', '', 'ac-actions');
@@ -82,7 +82,7 @@ $(function () {
     }
     async function change(row, action, mode) {
         if (busy) return;
-        if (mode === 'active' && !confirm('Activate ' + row.email + '? The worker may move mail and resume queued actions.')) return;
+        if (mode === 'active' && !confirm('Activate ' + row.email + '? ' + scopeLabel(row) + '. The worker may move mail and resume queued actions.')) return;
         if (action === 'remove' && !confirm('Remove ' + row.email + ' and its saved login? Rules, history and pending reviews will be retained.')) return;
         await save({id:row.id, revision:row.revision, action, mode});
     }
@@ -130,6 +130,23 @@ $(function () {
             select.value = names.find(name => name.toLowerCase() === preferred.toLowerCase()) || '';
         }
     }
+    function scopeLabel(row) {
+        return {all:'All unread mail', days:'Last ' + row.scan_days + ' days',
+            since:'From ' + row.scan_date, new:'New arrivals only'}[row.scope];
+    }
+    function syncScope() {
+        const scope = field('scope').value;
+        for (const [mode, key] of [['days','scan_days'], ['since','scan_date']]) {
+            field(key).disabled = field(key).parentElement.hidden = scope !== mode;
+        }
+        el('reset').hidden = scope !== 'new' || editing?.scope !== 'new';
+        if (el('reset').hidden) field('reset_start').checked = false;
+        el('scope-note').textContent = scope === 'new'
+            ? 'Starts at the first successful mailbox connection in dry or active mode. Pausing keeps this starting point.'
+            : scope === 'all' ? 'Includes older unread messages. Read mail stays untouched.'
+            : 'Uses the IMAP delivery date. Read mail stays untouched.';
+    }
+    field('scope').onchange = syncScope;
     function open(row) {
         if (busy) return;
         editing = row;
@@ -141,6 +158,10 @@ $(function () {
             if (row) field(key).value = row[key];
             field(key).readOnly = !!row && address.includes(key);
         }
+        field('scope').value = row?.scope || 'all';
+        field('scan_days').value = row?.scan_days || 30;
+        field('scan_date').value = row?.scan_date || '';
+        syncScope();
         field('password').required = !row;
         field('password').placeholder = row ? 'Leave blank to keep password' : '';
         options(row ? Object.keys(folders).map(key => row[key]) : []);

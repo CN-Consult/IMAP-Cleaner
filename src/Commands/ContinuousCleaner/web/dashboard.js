@@ -23,6 +23,9 @@ function refreshWorkers(data) {
         if (worker.nextScan && worker.status !== 'idle' && worker.health === 'warning') {
             label += ' · ' + Math.max(0, worker.nextScan - data.serverTime) + 's';
         }
+        if (worker.status === 'processing' && worker.progress) {
+            label += ' · ' + worker.progress.done.toLocaleString() + ' / ' + worker.progress.total.toLocaleString();
+        }
         if (worker.dryRun) label = 'Dry run · ' + label;
         health.textContent = label.charAt(0).toUpperCase() + label.slice(1);
         health.title = worker.error?.reason || '';
@@ -55,8 +58,8 @@ function updateDashboard() {
         $("#ops-connection-date").text(data.lastConnection ? new Date(data.lastConnection * 1000).toLocaleString() : '');
         const simulation = data.simulation;
         const summary = simulation && (simulation.white + ' allowed · ' + simulation.black + ' spam · ' +
-            simulation.gray + ' graylist · ' + simulation.unknown + ' for review');
-        const warning = [data.locked && 'Accounts locked · Check the encryption password', data.dryRun && 'Dry mode · No mailbox changes', summary, data.error &&
+            simulation.gray + ' graylist · ' + simulation.unknown + ' would enter review');
+        const warning = [data.locked && 'Accounts locked · Check the encryption password', data.dryRun && 'Dry run · Simulation only', summary, data.error &&
             (data.error.reason + ' · ' + new Date(data.error.time * 1000).toLocaleString())].filter(Boolean).join(' — ');
         $("#ops-alert").prop('hidden', !warning).text(warning);
 
@@ -66,6 +69,11 @@ function updateDashboard() {
         } else if (data.nextScan !== null) {
             const countdown = Math.max(0, data.nextScan - data.serverTime);
             state += (data.status === "idle" ? " · Next scan in " : " · Retry in ") + countdown + "s";
+        }
+        if (data.progress && ['processing', 'idle', 'processing reviews'].includes(data.status)) {
+            const {done, total} = data.progress;
+            state += ' · ' + done.toLocaleString() + ' / ' + total.toLocaleString() + ' checked';
+            if (total) state += ' (' + Math.floor(100 * done / total) + '%)';
         }
         const lastScan = data.lastSuccessfulScan === null ? "No successful scan yet"
             : "Last successful scan " + (data.serverTime - data.lastSuccessfulScan) + "s ago";
