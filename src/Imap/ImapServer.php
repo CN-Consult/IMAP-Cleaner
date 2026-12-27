@@ -20,14 +20,15 @@ final readonly class ImapServer implements MailServer
     public function folders(bool $counts): iterable
     {
         $prefix = '{'.$this->host.':'.$this->port.'/imap/ssl}';
-        $imap = imap_open($prefix, $this->user, $this->password, OP_HALFOPEN | OP_READONLY, 1);
+        imap_errors();
+        $imap = @imap_open($prefix, $this->user, $this->password, OP_HALFOPEN | OP_READONLY, 1);
         if (!$imap) {
-            throw new \RuntimeException("Failed connecting to $this->host:$this->port!");
+            throw ImapFailure::diagnose(implode(' ', imap_errors() ?: []), 'connect');
         }
         try {
-            $mailboxes = imap_getmailboxes($imap, $prefix, '*');
+            $mailboxes = @imap_getmailboxes($imap, $prefix, '*');
             if ($mailboxes === false) {
-                throw new \RuntimeException('Unable to list folders: '.imap_last_error());
+                throw ImapFailure::diagnose(implode(' ', imap_errors() ?: []), 'folders');
             }
             foreach ($mailboxes as $mailbox) {
                 $count = null;

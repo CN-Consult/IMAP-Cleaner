@@ -150,6 +150,9 @@ an empty database, sign in and open **Settings → Accounts**.
    password and scan interval (10 to 86400 seconds).
 2. Choose **Test & load folders**. This connects to IMAP to list folders.
    Select four distinct existing folders for inbox, review, spam and graylist.
+   Connection tests and workers report recognized DNS, TLS, timeout,
+   authentication and folder problems without displaying raw IMAP replies.
+   A generic failure means the server or library gave no clear cause.
 3. Save the paused account. Import rules and historical statistics as needed.
 4. Choose **Dry run** to inspect the simulation for all matching unread mail.
    No moves, rule changes or statistics are recorded by a dry worker.
@@ -441,8 +444,12 @@ Ambiguous or missing senders go to the review folder. Domains are normalized
 to lowercase ASCII. Wildcards only match subdomains at label boundaries.
 The bundled [Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat)
 includes private suffixes. Replace `resources/public_suffix_list.dat` from
-that URL and rerun the tests to refresh it. Existing unsafe wildcard rules
-are ignored without editing the original files.
+that URL and rerun the tests to refresh it. Public suffixes such as
+`*.com.au` can match unrelated organizations. The rule editor asks for
+confirmation, and review suggestions and import previews mark these
+wildcards. Valid patterns are accepted on every list. Reimport files
+previously filtered by older releases to add omitted rules. Review the
+preview first and run a simulation before activating the account.
 
 For a fresh checkout, install the PHP extensions listed in `composer.json`,
 then prepare the local directories from the project root.

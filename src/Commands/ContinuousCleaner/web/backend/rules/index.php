@@ -41,6 +41,9 @@ try {
     } else {
         ruleResponse(['error' => 'Expected JSON or a file upload.'], 415);
     }
+    if (($input['action'] ?? '') === 'inspect') {
+        ruleResponse(RuleManager::inspect($input));
+    }
     if (($input['action'] ?? '') === 'test') {
         $manager = new RuleManager($reader, $account);
         ruleResponse($manager->test($input['sender'] ?? ''));

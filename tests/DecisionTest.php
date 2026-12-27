@@ -45,6 +45,7 @@ final class DecisionTest extends TestCase
             yield "$list sender" => ["$list:sender", $verdict, RuleScope::Sender, 'a@sub.shop.example.co.uk', $folder];
         }
         yield 'one-off spam' => ['spam:once', Verdict::Spam, null, null, 'Spam'];
+        yield 'public suffix' => ['black:*.co.uk', Verdict::Spam, RuleScope::Wildcard, 'co.uk', 'Spam'];
     }
 
     public function testOptionsKeepTheOriginalOrder(): void
@@ -79,7 +80,7 @@ final class DecisionTest extends TestCase
         $repo->expects($this->never())->method('save');
         $service = new DecisionService($repo, 'Spam', 'Later', 'Pending', false);
         $this->expectException(InvalidArgumentException::class);
-        $service->process($client, 7, $this->message(), 'black:*.co.uk');
+        $service->process($client, 7, $this->message(), 'black:*.com.au');
     }
 
     public function testUnknownAndMalformedMailGoToReviewWithoutLearning(): void

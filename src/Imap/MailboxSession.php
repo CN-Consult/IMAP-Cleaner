@@ -22,11 +22,16 @@ final class MailboxSession extends ImapConnection implements ImapClient
         $session = new self($stream);
         $session->folder = $folder;
         $session->readOnly = $readOnly;
+        $stage = 'connect';
+        error_clear_last();
         try {
             $session->connect($server, $port, ['encryption' => 'ssl', 'timeout' => 6]);
             $stream->setTimeout(6);
+            $stage = 'login';
             $session->login($user, $password);
+            $stage = 'capability';
             $session->extensions = array_map(static fn ($token) => strtoupper($token->value), $session->capability()->tokensAfter(2));
+            $stage = 'select';
             $responses = $readOnly ? $session->examine($folder) : $session->select($folder);
             foreach ($responses as $line) {
                 if (preg_match('/\[UIDNEXT (\d+)\]/i', (string) $line, $match)) {
@@ -38,8 +43,15 @@ final class MailboxSession extends ImapConnection implements ImapClient
             }
             return $session;
         } catch (\Throwable $e) {
+            $detail = $e->getMessage();
+            if ($stage === 'connect') {
+                $detail .= ' '.(error_get_last()['message'] ?? '');
+            }
             $session->disconnect();
-            throw $e;
+            if (!$e instanceof \Exception) {
+                throw $e;
+            }
+            throw ImapFailure::diagnose($detail, $stage, $e instanceof \DirectoryTree\ImapEngine\Exceptions\ImapConnectionException);
         }
     }
 

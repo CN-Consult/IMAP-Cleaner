@@ -198,7 +198,7 @@ final class CleanerTest extends TestCase
             self::assertStringContainsString('Scan failed', $worker->getOutput());
             self::assertSame('reconnecting', json_decode(file_get_contents('data/status.json'))->status);
             $status = json_decode(file_get_contents('data/status.json'));
-            self::assertSame('IMAP connection failed', $status->error->reason);
+            self::assertStringStartsWith('IMAP ', $status->error->reason);
             self::assertNull($status->lastConnection);
             (new Process($server))->mustRun();
             $offline = false;
@@ -554,6 +554,10 @@ final class CleanerTest extends TestCase
             $first = ['email' => TestMailbox::USER] + $config;
             $this->fetch($api, $cookie, $first, '', 403);
             self::assertEqualsCanonicalizing(['INBOX','Spam','Graylist','Review'], $post(['action' => 'test'] + $first)['folders']);
+            $failure = $post(['action' => 'test', 'password' => 'incorrect-secret'] + $first, 422);
+            self::assertStringContainsString('authentication failed', $failure['error']);
+            self::assertStringNotContainsString('incorrect-secret', $failure['error']);
+            self::assertStringNotContainsString('incorrect-secret', $worker->getOutput());
             $post(['action' => 'save', 'spam' => 'Review'] + $first, 422);
             $post(['action' => 'save', 'server' => 'host/ssl'] + $first, 422);
             $post(['action' => 'save', 'scope' => 'days', 'scan_days' => 0] + $first, 422);
@@ -696,7 +700,8 @@ final class CleanerTest extends TestCase
             $id = $queue['items'][0]['id'];
             $detail = json_decode($this->fetch($api.'?id='.$id, $cookie), true);
             self::assertSame('Synthetic test message.', $detail['preview']);
-            self::assertSame(['*.shop.co.uk'], $detail['wildcards']);
+            self::assertSame(['*.shop.co.uk', '*.co.uk'], $detail['wildcards']);
+            self::assertSame(['*.co.uk'], $detail['broad']);
             $db = SqliteStore::read($this->path);
             self::assertSame(2, $db->query('SELECT COUNT(received_at) FROM reviews')->fetchColumn());
             $imap = TestMailbox::connect('Review');
@@ -760,7 +765,7 @@ final class CleanerTest extends TestCase
                 $response = file_get_contents($api, false, $context);
                 self::assertStringContainsString(" $status ", http_get_last_response_headers()[0], $response);
             };
-            $upload('invalid.domains', "@good.example.org\n*.co.uk", 422);
+            $upload('invalid.domains', "@good.example.org\n*.bad..uk", 422);
             self::assertCount(1, $list()['items']);
             $upload('friends.vcf', "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Alice\r\nEMAIL:alice@new.shop.co.uk\r\nEND:VCARD\r\n");
             $upload('friends.list', "alice@new.shop.co.uk=Alice\n");
@@ -774,6 +779,8 @@ final class CleanerTest extends TestCase
             $result = json_decode($this->fetch($api, $cookie, $test, $token), true);
             self::assertSame([$rows[2]['id'], $rows[3]['id']], $result['matches']);
             self::assertSame(0, array_sum(array_column($list()['items'], 'hits')));
+            $upload('broad.domains', '*.com.au');
+            self::assertTrue($list()['items'][0]['broad']);
         } finally {
             $worker->stop();
         }

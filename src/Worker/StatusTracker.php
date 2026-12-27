@@ -76,7 +76,7 @@ class StatusTracker
         $this->heartbeat(true);
     }
 
-    public function failure(bool $connection, bool $boundaryChanged = false): string
+    public function failure(bool $connection, \Exception $error): string
     {
         $reason = $connection ? 'IMAP connection failed' : match ($this->status->status) {
             'connecting' => 'IMAP login or mailbox selection failed',
@@ -84,7 +84,10 @@ class StatusTracker
             'processing reviews' => 'Quarantine synchronization failed',
             default => 'Inbox processing failed',
         };
-        if ($boundaryChanged) {
+        if ($error instanceof \ImapCleaner\Imap\ImapFailure) {
+            $reason = $error->getMessage();
+        }
+        if ($error instanceof ScanBoundaryChanged) {
             $reason = 'Mailbox identity changed. Pause and reset the new arrivals starting point in Accounts.';
         }
         $this->status->error = ['reason' => $reason, 'time' => time()];

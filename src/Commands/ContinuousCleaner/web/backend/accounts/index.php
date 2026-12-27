@@ -43,6 +43,9 @@ try {
         try {
             $folders = $settings->folders($input, $vault);
             accountResponse(compact('folders'));
+        } catch (\ImapCleaner\Imap\ImapFailure $e) {
+            error_log('Account connection test: '.$e->getMessage());
+            accountResponse(['error' => $e->getMessage().'.'], 422);
         } catch (RuntimeException | ErrorException $e) {
             accountResponse(['error' => 'IMAP connection failed. Check host, TLS certificate and login.'], 422);
         }

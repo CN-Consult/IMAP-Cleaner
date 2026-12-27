@@ -19,13 +19,15 @@ final readonly class Rule
         return new self($verdict, RuleScope::Sender, $address->value);
     }
 
+    public function isBroad(): bool
+    {
+        return $this->scope === RuleScope::Wildcard && DomainRules::isPublicSuffix($this->value);
+    }
+
     public static function domain(Verdict $verdict, string $pattern): self
     {
         $wildcard = str_starts_with($pattern, '*.');
         $domain = DomainRules::normalize($wildcard ? substr($pattern, 2) : ltrim($pattern, '@'));
-        if ($wildcard && !DomainRules::wildcardAllowed($domain)) {
-            throw new \InvalidArgumentException('Cannot match a public suffix');
-        }
         return new self($verdict, $wildcard ? RuleScope::Wildcard : RuleScope::Domain, $domain);
     }
 }

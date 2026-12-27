@@ -66,6 +66,7 @@ $(function () {
             const rule = element('td', null);
             rule.append(element('strong', pattern(row)), element('small',
                 [types[row.scope], row.display_name !== row.value && row.display_name, !row.enabled && 'Paused'].filter(Boolean).join(' · ')));
+            if (row.broad) rule.append(element('small', '⚠ Public suffix · includes unrelated domains', 'rl-conflict'));
             if (row.conflicts.length) {
                 rule.append(button('⚠ ' + row.conflicts.length + (row.conflicts.length === 1 ? ' conflict' : ' conflicts'),
                     null, () => openDialog('conflict', row), 'rl-link rl-conflict'));
@@ -169,7 +170,7 @@ $(function () {
         field('hint').textContent = {
             sender:'Only this address.',
             domain:'Matches this domain without its subdomains.',
-            wildcard:'Matches subdomains only. Public suffixes such as *.co.uk are excluded.'
+            wildcard:'Matches subdomains only. A public suffix such as *.co.uk can include unrelated organizations.'
         }[type];
     }
 
@@ -243,6 +244,10 @@ $(function () {
                 const destination = await api(null, target);
                 if (data instanceof FormData) data.set('revision', destination.revision);
                 else data.revision = destination.revision;
+            }
+            if (['create','edit'].includes(action) && data.scope === 'wildcard') {
+                const check = await api({...data, action:'inspect'}, target);
+                if (check.broad && !confirm('*.' + check.value + ' covers every subdomain of this public suffix, including unrelated organizations. Save this rule?')) return;
             }
             const result = await api(data, target);
             dialog.close();

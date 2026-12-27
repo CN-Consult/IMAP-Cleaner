@@ -67,10 +67,11 @@ $(function () {
         byId('impact').textContent = verb
             ? verb + ' ' + plural(scope.count) + ' now and future matches.'
             : 'Choose how to handle ' + plural(scope.count) + ' and future matches.';
+        if (scope.broad) byId('impact').textContent += ' Warning: this public suffix includes unrelated organizations.';
         byId('save').disabled = !verdict || busy || !queue.writable;
     }
 
-    function populateScopes(wildcards) {
+    function populateScopes(wildcards, broad = []) {
         const options = [
             ['sender', 'Sender', current.sender, row => row.sender === current.sender],
             ['domain', 'Exact domain', current.domain, row => row.domain === current.domain],
@@ -84,12 +85,16 @@ $(function () {
             radio.type = 'radio';
             radio.name = 'scope';
             radio.onchange = () => {
-                scope = {key, count};
+                scope = {key, count, broad: broad.includes(key)};
                 if (key.startsWith('*.')) verdict = 'black';
                 updateImpact();
             };
             const text = document.createElement('span');
-            text.textContent = title;
+            text.textContent = broad.includes(key) ? '⚠ Broad' : title;
+            if (broad.includes(key)) {
+                text.className = 'text-danger';
+                wrapper.title = 'Public suffix · covers unrelated organizations';
+            }
             const address = document.createElement('strong');
             address.textContent = value;
             const total = document.createElement('b');
@@ -140,7 +145,7 @@ $(function () {
             if (version !== generation) return;
             byId('text').textContent = detail.preview || 'No text preview available.';
             if (row.sender && queue.writable) {
-                populateScopes(detail.wildcards);
+                populateScopes(detail.wildcards, detail.broad);
                 byId('rules').hidden = false;
             }
         } catch {

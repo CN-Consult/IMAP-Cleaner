@@ -26,7 +26,8 @@ Postfach befüllen, zurücksetzen und wiederholt erfolgreich durchlaufen.
   Löschmarkierungen beim Schließen und Verschieben erhalten.
 - Schleifenindex und Verschieben nach einer Wildcard-Entscheidung korrigieren.
 - Domains normalisieren, Wildcards an Labelgrenzen prüfen und öffentliche
-  Suffixe wie `co.uk` anhand der Public Suffix List ausschließen.
+  Suffixe wie `co.uk` anhand der Public Suffix List erkennen. Seit Beta 9
+  weist die Oberfläche auf die Reichweite hin und erlaubt die Regel.
 - Februarstatistik, fehlerhafte Header, fehlgeschlagene IMAP-Operationen,
   Verbindungsabbrüche, Wiederholungen und Fehlermeldungen behandeln.
 

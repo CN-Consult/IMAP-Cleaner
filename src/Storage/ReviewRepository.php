@@ -57,15 +57,18 @@ final readonly class ReviewRepository
         if (!$row) {
             return null;
         }
-        $wildcards = [];
+        $wildcards = $broad = [];
         if ($row['sender']) {
             foreach (Decision::options(new MailAddress($row['sender'])) as $key => $decision) {
                 if (str_starts_with($key, 'black:*.')) {
                     $wildcards[] = substr($key, 6);
+                    if ($decision->newRule?->isBroad()) {
+                        $broad[] = substr($key, 6);
+                    }
                 }
             }
         }
-        return ['preview' => $row['preview'], 'wildcards' => $wildcards];
+        return ['preview' => $row['preview'], 'wildcards' => $wildcards, 'broad' => $broad];
     }
 
     public function revision(array $rows): string

@@ -45,6 +45,7 @@ final readonly class RuleManager
         foreach ($rows as $i => $row) {
             $rows[$i]['sources'] = json_decode($row['sources'], true, flags: JSON_THROW_ON_ERROR);
             $rows[$i]['conflicts'] = [];
+            $rows[$i]['broad'] = $row['scope'] === 'wildcard' && SqliteRuleRepository::hydrate($row)->isBroad();
             if ($row['enabled']) {
                 $index[$row['scope']][$row['value']][] = $i;
             }
@@ -103,6 +104,12 @@ final readonly class RuleManager
         return ['matches' => $matches, 'revision' => $this->revision($rows)];
     }
 
+    public static function inspect(array $data): array
+    {
+        $rule = self::parse($data);
+        return ['broad' => $rule->isBroad(), 'value' => $rule->value];
+    }
+
     private static function parse(array $data): Rule
     {
         $verdict = Verdict::tryFrom($data['verdict'] ?? '');
@@ -153,7 +160,7 @@ final readonly class RuleManager
             $skip = isset($seen[$verdict][$scope][$value]);
             $seen[$verdict][$scope][$value] = true;
             $added += (int) !$skip;
-            $items[] = compact('verdict', 'scope', 'value', 'skip');
+            $items[] = compact('verdict', 'scope', 'value', 'skip') + ['broad' => $rule->isBroad()];
         }
         return ['token' => $expected, 'rows' => $items, 'added' => $added];
     }

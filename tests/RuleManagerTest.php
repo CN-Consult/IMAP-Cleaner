@@ -81,13 +81,24 @@ final class RuleManagerTest extends TestCase
         $this->manager->change(['revision' => $revision, 'action' => 'delete', 'id' => 1]);
     }
 
+    public function testPublicSuffixWithSenderExceptions(): void
+    {
+        $this->change(['action' => 'create', 'scope' => 'wildcard', 'value' => '*.com.au', 'verdict' => 'black']);
+        $this->change(['action' => 'create', 'scope' => 'sender', 'value' => 'a@shop.com.au', 'verdict' => 'gray']);
+        $this->change(['action' => 'create', 'scope' => 'sender', 'value' => 'b@shop.com.au', 'verdict' => 'white']);
+        self::assertSame([2, 1], $this->manager->test('a@shop.com.au')['matches']);
+        self::assertSame([3, 1], $this->manager->test('b@shop.com.au')['matches']);
+        self::assertSame([1], $this->manager->test('c@deep.shop.com.au')['matches']);
+        self::assertSame([], $this->manager->test('c@com.au')['matches']);
+    }
+
     public function testIsolationAndInvalidRules(): void
     {
         (new SqliteRuleRepository($this->db, 2))->save(Rule::domain(Verdict::Spam, 'other.example'), '');
         foreach ([
             ['action' => 'delete', 'id' => 1],
             ['action' => 'create', 'scope' => 'sender', 'value' => 'bad@@example.org', 'verdict' => 'black'],
-            ['action' => 'create', 'scope' => 'wildcard', 'value' => '*.co.uk', 'verdict' => 'white'],
+            ['action' => 'create', 'scope' => 'wildcard', 'value' => '*.bad..uk', 'verdict' => 'white'],
         ] as $invalid) {
             try {
                 $this->change($invalid);

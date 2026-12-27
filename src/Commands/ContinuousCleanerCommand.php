@@ -158,8 +158,8 @@ class ContinuousCleanerCommand extends BaseImapCommand
             } catch (\Exception $e) {
                 $wait = $retry;
                 $retry = min(60, $retry * 2);
-                $connection = $e instanceof ImapConnectionException;
-                $reason = $statusTracker->failure($connection, $e instanceof \ImapCleaner\Worker\ScanBoundaryChanged);
+                $connection = $e instanceof ImapConnectionException || ($e instanceof \ImapCleaner\Imap\ImapFailure && $e->connection);
+                $reason = $statusTracker->failure($connection, $e);
                 $failed = true;
                 $statusTracker->schedule($wait, $connection ? 'reconnecting' : 'retrying');
                 try {

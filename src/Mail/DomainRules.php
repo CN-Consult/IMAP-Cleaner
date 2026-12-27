@@ -28,24 +28,26 @@ final class DomainRules
         return substr($address, 0, $at + 1).self::normalize(substr($address, $at + 1));
     }
 
-    public static function wildcardAllowed(string $base): bool
+    public static function isPublicSuffix(string $base): bool
     {
         static $rules;
         $rules ??= Rules::fromPath(__DIR__.'/../../resources/public_suffix_list.dat');
-        return str_contains($base, '.') && $rules->resolve($base)->registrableDomain()->toString() !== '';
+        return !str_contains($base, '.') || $rules->resolve($base)->registrableDomain()->toString() === '';
     }
 
     public static function suggestions(string $domain): array
     {
         $labels = explode('.', self::normalize($domain));
-        $choices = [];
+        $choices = $broad = [];
         while (count($labels) > 2) {
             array_shift($labels);
             $base = implode('.', $labels);
-            if (self::wildcardAllowed($base)) {
+            if (self::isPublicSuffix($base)) {
+                $broad[] = '*.'.$base;
+            } else {
                 $choices[] = '*.'.$base;
             }
         }
-        return array_reverse($choices);
+        return [...array_reverse($choices), ...$broad];
     }
 }

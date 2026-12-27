@@ -62,7 +62,7 @@ final class FileRuleRepository implements RuleRepository
                             $rule = Rule::sender($verdict, new MailAddress($entry));
                         }
                     } catch (\InvalidArgumentException) {
-                        error_log('Ignoring invalid or overly broad rule in '.basename($file));
+                        error_log('Ignoring invalid rule in '.basename($file));
                         continue;
                     }
                     $kind = match (true) {

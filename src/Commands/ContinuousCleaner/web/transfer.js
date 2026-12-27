@@ -69,6 +69,8 @@ $(function () {
         const unit = rules ? 'rule' : 'source file';
         let summary = data.added + ' new ' + unit + (data.added === 1 ? '' : 's') + ' · ' + skipped + ' skipped';
         const warnings = [];
+        const broad = data.rows.filter(item => item.broad && !item.skip).length;
+        if (broad) warnings.push('Public suffix wildcards (' + broad + ') can match unrelated organizations. Check the marked patterns before importing.');
         const suspect = data.rows.filter(item => item.suspect && !item.skip);
         if (!rules) {
             if (data.range.length) {
@@ -91,7 +93,7 @@ $(function () {
         el('fix').hidden = !suspect.length;
         el('head').replaceChildren(row(rules ? ['Pattern','Type','List','Action'] : ['Source','Target','Days','Processed','Action'], true));
         el('body').replaceChildren(...data.rows.map(item => {
-            const fields = rules ? [(item.scope === 'wildcard' ? '*.' : '') + item.value, item.scope, labels[item.verdict]]
+            const fields = rules ? [(item.scope === 'wildcard' ? '*.' : '') + item.value, item.broad ? '⚠ Public suffix' : item.scope, labels[item.verdict]]
                 : [item.month, item.skip ? '—' : item.target, item.monthly ? 'Monthly' : item.count, item.totals.mails_processed.toLocaleString()];
             return row([...fields, item.skip ? 'Skip' : 'Add'], false, item.skip);
         }));
