@@ -1,4 +1,5 @@
 $(function () {
+    if (document.body.dataset.empty === '1') return;
     const el = key => document.getElementById('tx-' + key);
     const csrf = document.querySelector('[name="csrf-token"]').content;
     const endpoint = 'backend/transfer/';

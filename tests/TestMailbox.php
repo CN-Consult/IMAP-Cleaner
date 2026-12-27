@@ -34,6 +34,9 @@ final class TestMailbox
             }
         }
         imap_close($imap);
+        if ($user === 'sandbox@example.test') {
+            return;
+        }
         if ($user === self::SECOND) {
             file_put_contents('config/office/blacklist/dynamic.list', "friend@example.test\n");
             return;

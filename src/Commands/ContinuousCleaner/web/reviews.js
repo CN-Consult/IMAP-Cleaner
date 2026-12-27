@@ -1,4 +1,5 @@
 $(function () {
+    if (document.body.dataset.empty === '1') return;
     const byId = id => document.getElementById('rq-' + id);
     const all = selector => document.querySelectorAll('.reviews ' + selector);
     const api = 'backend/reviews/';

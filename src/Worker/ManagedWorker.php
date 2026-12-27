@@ -19,19 +19,28 @@ final class ManagedWorker
         string $data,
         public readonly array $account,
         bool $dry,
-        private readonly OutputInterface $output
+        private readonly OutputInterface $output,
+        public readonly ?string $revision = null
     ) {
         $this->statusPath = $data.'/status-'.$key.'.json';
         $this->state = [
             'account' => $account, 'status' => 'starting', 'timestamp' => time(),
             'lastSuccessfulScan' => null, 'lastConnection' => null, 'nextScan' => null, 'error' => null,
-            'runtimeHuman' => '—', 'memUsageHuman' => '—',
+            'runtimeHuman' => '—', 'memUsageHuman' => '—', 'simulation' => null,
         ];
-        $cmd = [PHP_BINARY, dirname(__DIR__, 2).'/imap-cleaner.php', 'mailbox:continuousCleaner', '-n', '--no-web', '-c', $config];
+        $cmd = [PHP_BINARY, dirname(__DIR__, 2).'/imap-cleaner.php', 'mailbox:continuousCleaner', '-n', '--no-web'];
+        $env = ['IMAP_CLEANER_CHILD' => $key, 'IMAP_CLEANER_WEB_PASSWORD' => false];
+        if ($revision !== null) {
+            $env['IMAP_CLEANER_ACCOUNT'] = (string) $account['id'];
+            $env['IMAP_CLEANER_REVISION'] = $revision;
+        } else {
+            array_push($cmd, '-c', $config);
+        }
+        $this->state['dryRun'] = $dry;
         if ($dry) {
             $cmd[] = '--dryMode';
         }
-        $this->process = new Process($cmd, env: ['IMAP_CLEANER_CHILD' => $key, 'IMAP_CLEANER_WEB_PASSWORD' => false], timeout: null);
+        $this->process = new Process($cmd, env: $env, timeout: null);
     }
 
     public function poll(): array

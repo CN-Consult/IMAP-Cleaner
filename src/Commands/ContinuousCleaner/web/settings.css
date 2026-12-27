@@ -1,0 +1,35 @@
+.settings { padding: 1.4rem clamp(1rem, 2vw, 2rem) 2rem; color: #233346; }
+.settings [hidden] { display: none !important; }
+.settings .btn { font-size: .92rem; font-weight: 500; min-height: 39px; }
+.settings .btn-primary { background: #096acf; }
+.settings h2 { font-size: 1.16rem; font-weight: 600; margin: 0; }
+.settings .ops-heading, .ac-item, .ac-actions, .ac-test, #ac-form header, #ac-form footer {
+    display: flex; align-items: center; flex-wrap: wrap; gap: .65rem;
+}
+.ac-item, #ac-form header { justify-content: space-between; }
+.ac-item { padding: 1.2rem; margin-bottom: 1rem; gap: 1rem; }
+.ac-item .rq-sub { margin-top: .35rem; }
+.ac-item .ops-pill { margin-left: .6rem; vertical-align: middle; }
+.ac-actions { gap: .45rem; }
+.ac-details { min-width: 0; flex: 1 1 17rem; }
+.ac-empty { padding: 3rem 1rem; text-align: center; }
+.ac-empty i { font-size: 2rem; color: #1975c6; margin-bottom: 1rem; }
+.ac-empty p { max-width: 28rem; margin: .7rem auto 1.2rem; color: #536479; }
+#ac-dialog { width: min(94vw, 40rem); max-height: 92dvh; border: 0; border-radius: .75rem; padding: 1.4rem; color: inherit; }
+#ac-dialog::backdrop { background: #14223d77; }
+#ac-form header { margin-bottom: 1rem; }
+#ac-form h3 { font-size: 1.02rem; font-weight: 600; margin: 0 0 .85rem; }
+.ac-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .85rem 1rem; }
+.ac-grid label { margin: 0; font-size: .88rem; }
+.ac-grid input, .ac-grid select { margin-top: .25rem; font-size: .94rem; }
+.ac-test { margin: 1rem 0; border-bottom: 1px solid #dfe4ea; padding-bottom: 1rem; color: #087452; }
+#ac-form footer { justify-content: flex-end; margin-top: 1.3rem; }
+@media(max-width: 575px) {
+    .settings { padding: .85rem; }
+    .ac-grid { grid-template-columns: minmax(0,1fr); }
+    .settings .btn, .ac-grid input, .ac-grid select { min-height: 44px; }
+    .ac-item, #ac-dialog { padding: 1rem; }
+}
+
+body[data-empty="1"] .nav-sidebar li:not(.nav-header):not(:has(#accountsNav)),
+body[data-empty="1"] .rq-link, body[data-empty="1"] .dashboard { display: none !important; }

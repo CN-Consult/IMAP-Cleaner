@@ -1,4 +1,5 @@
 $(function () {
+    if (document.body.dataset.empty === '1') return;
     const el = id => document.getElementById(id);
     const endpoint = 'backend/activity/';
     const csrf = document.querySelector('[name="csrf-token"]').content;

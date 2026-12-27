@@ -16,13 +16,15 @@ $status['serverTime'] = $now;
 $health = static fn (array $status) => match (true) {
     $status['status'] === 'stopped' => 'not responding',
     $now - $status['timestamp'] > 10 => 'not responding',
+    $status['status'] === 'paused' => 'paused',
+    $status['status'] === 'locked' => 'warning',
     in_array($status['status'], ['reconnecting', 'retrying'], true) => 'warning',
     default => 'healthy',
 };
 $status['health'] = $health($status);
 foreach ($status['workers'] ?? [] as $index => $worker) {
     $status['workers'][$index]['health'] = $status['health'] === 'not responding' ? 'not responding' : $health($worker);
-    if ($status['workers'][$index]['health'] !== 'healthy' && $status['health'] === 'healthy') {
+    if (!in_array($status['workers'][$index]['health'], ['healthy','paused'], true) && $status['health'] === 'healthy') {
         $status['health'] = 'warning';
     }
 }

@@ -19,7 +19,12 @@ class AccountConfiguration
 
     public function identity(): string
     {
-        return hash('sha256', json_encode([strtolower($this->server), (int) $this->imapPort, strtolower($this->emailAddress)], JSON_THROW_ON_ERROR));
+        return self::key($this->server, (int) $this->imapPort, $this->emailAddress);
+    }
+
+    public static function key(string $server, int $port, string $email): string
+    {
+        return hash('sha256', json_encode([strtolower($server), $port, strtolower($email)], JSON_THROW_ON_ERROR));
     }
 
     public function __construct($_emailAddress, $_server, $_password, $_accountName, $_mailbox, $_whitelistDirectory, $_grayListDirectory, $_blackListDirectory, $_spamTargetFolder, $_probablySpamFolder, $_grayListTargetFolder, $_imapPort = 993)

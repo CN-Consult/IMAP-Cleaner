@@ -46,8 +46,10 @@ class StatusTracker
         $this->saveStatus();
     }
 
-    public function publishWorkers(array $workers, bool $dry, bool $stopped = false): void
+    public function publishWorkers(array $workers, bool $dry, bool $stopped = false, bool $managed = false, bool $locked = false): void
     {
+        $this->status->managed = $managed;
+        $this->status->locked = $locked;
         $this->status->accounts = array_column($workers, 'account');
         $this->status->workers = $workers;
         $this->status->numAccounts = count($workers);
@@ -55,6 +57,11 @@ class StatusTracker
         $this->status->retentionDays = \ImapCleaner\Storage\ActivityLog::retention();
         $this->status->status = $stopped ? 'stopped' : 'running';
         $this->heartbeat(true);
+    }
+
+    public function simulation(array $counts): void
+    {
+        $this->status->simulation = $counts;
     }
 
     public function connected(): void

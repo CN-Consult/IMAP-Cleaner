@@ -31,14 +31,14 @@ class ContinuousCleanerCommand extends BaseImapCommand
 
     public function interact(InputInterface $_input, OutputInterface $_output): void
     {
-        if (!is_dir((string) $_input->getOption('config'))) {
+        if ($_input->getOption('config') && !is_dir((string) $_input->getOption('config'))) {
             parent::interact($_input, $_output);
         }
     }
 
     public function configure(): void
     {
-        $this->setDescription('Continuously scan one INI file or a directory of account INIs (-c)');
+        $this->setDescription('Manage accounts in the dashboard or supply an INI file or directory (-c)');
         parent::configure();
         $this->addOption("no-web", null, InputOption::VALUE_NONE, "Run the worker without the dashboard");
         $this->addOption("webServerPort", null, InputOption::VALUE_REQUIRED, "The port of the webserver", 8080);
@@ -61,13 +61,24 @@ class ContinuousCleanerCommand extends BaseImapCommand
             throw new \RuntimeException('Cannot create status directory');
         }
         $webServer = $_input->getOption('no-web') ? null : new Webserver($_input->getOption("webServerPort"), $_output);
-        $directory = is_dir($source);
-        if ($directory && ($child !== false || $_input->getOption('interactive'))) {
-            throw new \InvalidArgumentException('Use a single INI file for interactive decisions or a child worker.');
+        $managed = $source === '';
+        $directory = !$managed && is_dir($source);
+        $manager = $directory || ($managed && $child === false);
+        if (($directory && $child !== false) || (($manager || $managed) && $_input->getOption('interactive'))) {
+            throw new \InvalidArgumentException('Use a single INI file for interactive decisions.');
         }
-        $config = $directory ? null : AccountConfiguration::createFromConfig($this->loadConfig($_input));
+        $interval = 20;
+        $config = null;
+        if (!$manager) {
+            if ($managed) {
+                [$config, $interval, $readOnly] = (new \ImapCleaner\Storage\AccountSettings(SqliteStore::read()))
+                    ->configuration((int) getenv('IMAP_CLEANER_ACCOUNT'), (string) getenv('IMAP_CLEANER_REVISION'));
+            } else {
+                $config = AccountConfiguration::createFromConfig($this->loadConfig($_input));
+            }
+        }
         $statusPath = $data.'/status.json';
-        if (!$directory && $child !== false) {
+        if ($child !== false) {
             if ($child !== $config->identity() || $webServer) {
                 throw new \RuntimeException('Worker configuration changed. Restart the manager.');
             }
@@ -78,11 +89,11 @@ class ContinuousCleanerCommand extends BaseImapCommand
         if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
             throw new \RuntimeException('A continuous cleaner is already running for this installation.');
         }
-        $dry = $_input->getOption('dryMode');
+        $dry = $_input->getOption('dryMode') || ($readOnly ?? false);
         $db = $dry
             ? (is_file(SqliteStore::path()) ? SqliteStore::read() : SqliteStore::open(':memory:'))
             : SqliteStore::open();
-        if ($directory) {
+        if ($manager) {
             (new WorkerManager($db, $data, $dry, $_output))->run($source, $webServer);
             return self::SUCCESS;
         }
@@ -139,7 +150,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
                     $failed = false;
                 }
                 $retry = 2;
-                $wait = 20;
+                $wait = $interval;
                 $statusTracker->schedule($wait, 'idle');
             } catch (\Symfony\Component\Console\Exception\MissingInputException $e) {
                 throw $e;

@@ -74,9 +74,9 @@ to rules, mail and counters.
 
 ## SQLite storage and migration
 
-The first writable scan imports each account's `.list`, `.domains` and
+In INI mode, the first writable scan imports each account's `.list`, `.domains` and
 `.vcf` files and the monthly JSON files under `data/statsDB/<email>/`.
-The account key consists of server, port and email address. Credentials
+The account key consists of server, port and email address. In INI mode, credentials
 remain in the INI file. Create the three list directories before importing.
 A failed import rolls back the transaction. Invalid individual rules are
 skipped. A dry run uses existing SQLite rules or reads legacy lists if the
@@ -108,7 +108,7 @@ including statistics and recorded events. Protect these files as private
 mailbox data. Backup and restore require a new filename in an existing
 directory. Stop the worker before switching databases. To use the restored
 copy, start the worker with `IMAP_CLEANER_DB=data/restored.sqlite` and the
-same external INI file. Keep the original until the restored data is verified.
+same encryption password or external INI file, depending on the mode. Keep the original until the restored data is verified.
 
 Run the server-independent tests from a built development image without
 starting the Dovecot entrypoint.
@@ -123,6 +123,51 @@ docker compose run --rm --entrypoint vendor/bin/phpunit dev tests/DecisionTest.p
 - `mailbox:cleanup <email> <mailbox> --age="1 year"` deletes older messages
   after confirmation. Messages already marked for deletion are excluded.
 - `mailbox:continuousCleaner` monitors unread messages.
+
+## Managing accounts in the browser
+
+Set two different high-entropy secrets in the runtime environment.
+`IMAP_CLEANER_WEB_PASSWORD` protects the dashboard. The manager and the
+dashboard both need `IMAP_CLEANER_ENCRYPTION_PASSWORD` and PHP Sodium.
+Start `php imap-cleaner.php mailbox:continuousCleaner` without `-c`. With
+an empty database, sign in and open **Settings → Accounts**.
+
+1. Choose **Add account** and enter the name, email, IMAP hostname, TLS port,
+   password and scan interval (10 to 86400 seconds).
+2. Choose **Test & load folders**. This connects to IMAP to list folders.
+   Select four distinct existing folders for inbox, review, spam and graylist.
+3. Save the paused account. Import rules and historical statistics as needed.
+4. Choose **Dry run** to inspect the last simulated batch of unread mail.
+   No moves, rule changes or statistics are recorded by a dry worker.
+5. Choose **Activate** and confirm to allow moves and processing of queued
+   actions. Pause before editing or removing. Wait for the worker to stop
+   before changing settings. An operation already in progress may finish.
+
+The server, port and login identify the mailbox. For another endpoint, add
+a new account and supply its password. Removing a paused account clears
+the encrypted password from its current record and hides the account.
+Re-adding the same mailbox restores its history, rules and pending work.
+Old backups may still contain the encrypted login.
+
+Passwords use Sodium XChaCha20-Poly1305 bound to the mailbox identity.
+Argon2id derives the encryption key using a random database salt. The first
+managed startup with a password initializes the vault. Keep that secret
+separate from the SQLite data and back it up separately. A missing or
+incorrect secret locks web-managed accounts. Restore the original secret and
+restart. Changing the environment variable does not rotate existing secrets.
+Account metadata, rule lists, statistics and review previews are not encrypted.
+
+The development demo seeds two synthetic accounts and generates a local
+test secret in its named volume for convenience. Use synthetic credentials
+only. A third, unregistered mailbox is ready to add from the UI with
+`sandbox@example.test`, host `localhost`, port `993`, password `test-only`.
+The original two use the same test password. The demo certificate lasts
+365 days and is regenerated on container startup.
+
+Passing `-c` still selects the file-based worker mode. Its accounts are
+configured externally and the web settings page is read-only. To adopt a
+mailbox in web mode, start without `-c` and add it using its original
+server, port and email. Existing rules and history stay associated.
 
 ## Selecting an account
 

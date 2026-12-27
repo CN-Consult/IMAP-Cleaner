@@ -5,6 +5,8 @@ namespace ImapCleaner\Worker;
 use ImapCleaner\Commands\ContinuousCleaner\Webserver;
 use ImapCleaner\Storage\AccountRepository;
 use ImapCleaner\Storage\ActivityLog;
+use ImapCleaner\Storage\AccountVault;
+use ImapCleaner\Storage\AccountSettings;
 use ImapCleaner\Storage\SqliteStore;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -48,12 +50,59 @@ final readonly class WorkerManager
         return $workers;
     }
 
+    private function synchronize(array &$workers, bool $locked): array
+    {
+        $rows = (new AccountSettings($this->db))->listing();
+        $revisions = array_column($rows, 'revision', 'id');
+        foreach ($workers as $id => $worker) {
+            if (($revisions[$id] ?? null) !== $worker->revision) {
+                $worker->requestStop();
+                $worker->finish();
+                unset($workers[$id]);
+            }
+        }
+        $states = [];
+        foreach ($rows as $row) {
+            $id = $row['id'];
+            $account = ['id' => $id, 'email' => $row['email'], 'accountName' => $row['name']];
+            if ($locked || $row['mode'] === 'paused') {
+                $states[] = [
+                    'account' => $account, 'status' => $locked ? 'locked' : 'paused', 'timestamp' => time(),
+                    'lastSuccessfulScan' => null, 'lastConnection' => null, 'nextScan' => null, 'error' => null,
+                ];
+                continue;
+            }
+            $key = AccountConfiguration::key($row['server'], $row['port'], $row['email']);
+            $workers[$id] ??= new ManagedWorker(
+                $key,
+                '',
+                $this->data,
+                $account,
+                $this->dry || $row['mode'] === 'dry',
+                $this->output,
+                $row['revision']
+            );
+            $states[] = $workers[$id]->poll();
+        }
+        return $states;
+    }
+
     public function run(string $directory, ?Webserver $web): void
     {
         $shutdown = new Shutdown();
-        $workers = $this->workers($directory);
+        $managed = $directory === '';
+        $locked = false;
+        if ($managed) {
+            try {
+                AccountVault::unlock($this->db, !$this->dry);
+            } catch (\Throwable) {
+                $locked = true;
+                $this->output->writeln('Accounts locked. Check IMAP_CLEANER_ENCRYPTION_PASSWORD and restart.');
+            }
+        }
+        $workers = $managed ? [] : $this->workers($directory);
         $tracker = new StatusTracker($this->data.'/status.json');
-        $maintenance = $this->dry ? null : new ActivityLog($this->db, $workers[0]->account['id']);
+        $maintenance = $this->dry ? null : new ActivityLog($this->db, $workers[0]->account['id'] ?? 0);
         $nextCleanup = 0;
         $started = false;
         try {
@@ -62,11 +111,9 @@ final readonly class WorkerManager
                     $maintenance?->prune();
                     $nextCleanup = time() + 3600;
                 }
-                $states = [];
-                foreach ($workers as $worker) {
-                    $states[] = $worker->poll();
-                }
-                $tracker->publishWorkers($states, $this->dry);
+                $states = $managed ? $this->synchronize($workers, $locked)
+                    : array_map(static fn ($worker) => $worker->poll(), $workers);
+                $tracker->publishWorkers($states, $this->dry, false, $managed, $locked);
                 if (!$started) {
                     $web?->start();
                     $started = true;
@@ -79,11 +126,15 @@ final readonly class WorkerManager
             foreach ($workers as $worker) {
                 $worker->requestStop();
             }
-            $states = [];
             foreach ($workers as $worker) {
-                $states[] = $worker->finish();
+                $worker->finish();
             }
-            $tracker->publishWorkers($states, $this->dry, true);
+            $states ??= [];
+            foreach ($states as &$state) {
+                $state['status'] = 'stopped';
+                $state['nextScan'] = null;
+            }
+            $tracker->publishWorkers($states, $this->dry, true, $managed, $locked);
         }
     }
 }

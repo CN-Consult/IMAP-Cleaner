@@ -70,6 +70,7 @@ final class MailboxScanner
         }
         $this->allowed = array_intersect_key($this->allowed, array_flip($uids));
         $parser = new HeaderParser();
+        $simulation = array_fill_keys(array_column(Verdict::cases(), 'value'), 0);
         $handled = 0;
         foreach (array_reverse($uids) as $uid) {
             if ($this->shutdown?->requested) {
@@ -95,6 +96,7 @@ final class MailboxScanner
             }
             $verdict = $decisions->process($client, $uid, $message, $choice);
             $target = $decisions->target($verdict);
+            $simulation[$verdict->value]++;
             ($this->log)(($this->dryRun ? 'Dry run: ' : '')."UID $uid: $verdict->value".($target === null ? '' : " -> $target"));
             if (!$this->dryRun) {
                 $rule = $message ? $decisions->matchingRule($message->sender) : null;
@@ -106,6 +108,9 @@ final class MailboxScanner
             if ($target !== null && ++$handled >= 200) {
                 break;
             }
+        }
+        if ($this->dryRun) {
+            $this->status->simulation($simulation);
         }
     }
 }

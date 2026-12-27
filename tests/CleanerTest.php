@@ -523,6 +523,91 @@ final class CleanerTest extends TestCase
         }
     }
 
+    public function testSettingsFromEmptyInstallationThroughRestartAndRecovery(): void
+    {
+        TestMailbox::seed();
+        TestMailbox::seedOffice();
+        $start = function (?string $password): Process {
+            $process = new Process(
+                [PHP_BINARY, 'imap-cleaner.php', 'mailbox:continuousCleaner', '--webServerPort=18099'],
+                env: ['IMAP_CLEANER_DB' => $this->path, 'IMAP_CLEANER_ENCRYPTION_PASSWORD' => $password ?? false]
+            );
+            $process->start();
+            self::assertTrue($process->waitUntil(static fn ($type, $buffer) => str_contains($buffer, 'Development Server')));
+            return $process;
+        };
+        $password = 'test-secret-2026';
+        $worker = $start($password);
+        try {
+            $url = 'http://127.0.0.1:18099/';
+            $api = $url.'backend/accounts/';
+            $this->fetch($api, '', expected: 401);
+            $cookie = $this->login($url);
+            self::assertSame(1, preg_match('/name="csrf-token" content="([a-f0-9]+)"/', $this->fetch($url, $cookie), $matches));
+            $get = fn () => json_decode($this->fetch($api, $cookie), true);
+            $post = fn ($data, $expected = 200) => json_decode($this->fetch($api, $cookie, $data, $matches[1], $expected), true);
+            self::assertSame([], $get()['items']);
+            $config = [
+                'name' => 'Private', 'server' => 'localhost', 'port' => 993, 'password' => 'test-only',
+                'mailbox' => 'INBOX', 'review' => 'Review', 'spam' => 'Spam', 'gray' => 'Graylist', 'interval_seconds' => 47,
+            ];
+            $first = ['email' => TestMailbox::USER] + $config;
+            $this->fetch($api, $cookie, $first, '', 403);
+            self::assertEqualsCanonicalizing(['INBOX','Spam','Graylist','Review'], $post(['action' => 'test'] + $first)['folders']);
+            $post(['action' => 'save', 'spam' => 'Review'] + $first, 422);
+            $post(['action' => 'save', 'server' => 'host/ssl'] + $first, 422);
+            $post(['action' => 'save'] + $first);
+            $post(['action' => 'save'] + $first, 409);
+            $post(['action' => 'save', 'email' => TestMailbox::SECOND, 'name' => 'Office'] + $config);
+            $paused = static fn ($rows) => array_column($rows, 'status') === ['paused', 'paused'];
+            $this->waitForWorkers($worker, $paused);
+            self::assertSame(4, count(TestMailbox::subjects('INBOX')));
+            $items = $get()['items'];
+            self::assertArrayNotHasKey('secret', $items[0]);
+            self::assertStringNotContainsString('test-only', file_get_contents($this->path));
+            self::assertStringNotContainsString($password, file_get_contents($this->path));
+            self::assertStringNotContainsString('test-only', file_get_contents('data/status.json'));
+            $post(['action' => 'save', 'name' => 'Updated'] + $items[0]);
+            $post(['action' => 'mode', 'mode' => 'active'] + $items[0], 409);
+            $items = $get()['items'];
+            $post(['action' => 'mode', 'mode' => 'dry'] + $items[0]);
+            $post(['action' => 'mode', 'mode' => 'active'] + $items[1]);
+            $idle = static fn ($rows) => array_column($rows, 'status') === ['idle', 'idle'];
+            $states = $this->waitForWorkers($worker, $idle);
+            self::assertSame(4, $states[0]['simulation']['unknown']);
+            self::assertSame(47, $states[0]['nextScan'] - $states[0]['lastSuccessfulScan']);
+            self::assertTrue($states[0]['dryRun']);
+            self::assertCount(4, TestMailbox::subjects('INBOX'));
+            self::assertSame([], TestMailbox::subjects('INBOX', TestMailbox::SECOND));
+            $db = SqliteStore::read($this->path);
+            self::assertSame(0, $db->query('SELECT COUNT(*) FROM statistics WHERE account_id=1')->fetchColumn());
+            $secret = $db->query('SELECT secret FROM account_settings WHERE account_id=2')->fetchColumn();
+            $worker->stop();
+            TestMailbox::deliver('test@example.test', 'Locked', user: TestMailbox::SECOND);
+            foreach ([null, 'wrong'] as $invalid) {
+                $worker = $start($invalid);
+                $this->waitForWorkers($worker, static fn ($rows) => array_column($rows, 'status') === ['locked','locked']);
+                self::assertSame(['Locked'], TestMailbox::subjects('INBOX', TestMailbox::SECOND));
+                self::assertSame($secret, $db->query('SELECT secret FROM account_settings WHERE account_id=2')->fetchColumn());
+                $worker->stop();
+            }
+            $worker = $start($password);
+            $states = $this->waitForWorkers($worker, $idle);
+            self::assertSame('Updated', $states[0]['account']['accountName']);
+            self::assertTrue($states[0]['dryRun']);
+            self::assertSame([], TestMailbox::subjects('INBOX', TestMailbox::SECOND));
+            $items = $get()['items'];
+            $post(['action' => 'remove'] + $items[1], 409);
+            $post(['action' => 'mode', 'mode' => 'paused'] + $items[1]);
+            $this->waitForWorkers($worker, static fn ($rows) => $rows[1]['status'] === 'paused');
+            $post(['action' => 'remove'] + $get()['items'][1]);
+            self::assertCount(1, $get()['items']);
+            self::assertNull($db->query('SELECT secret FROM account_settings WHERE account_id=2')->fetchColumn());
+        } finally {
+            $worker->stop();
+        }
+    }
+
     public function testDirectoryDryRunAndExclusiveCoordinator(): void
     {
         TestMailbox::seed();

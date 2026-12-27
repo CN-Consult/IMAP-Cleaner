@@ -141,7 +141,7 @@ weder vertauschte Nachrichten noch doppelt ausgeführte Aktionen.
 nichts doppelt. Fehlerhafte Dateien hinterlassen keine Teilimporte. Die
 Statistiken anderer Konten und die laufenden Worker-Zähler bleiben erhalten.
 
-### 10. Account-Verwaltung und Einstellungen in der Web-UI
+### 10. Account-Verwaltung und Einstellungen in der Web-UI · v2.0.0-beta.6
 
 - Die Weboberfläche auch ohne konfiguriertes Postfach starten. Konten
   anlegen, bearbeiten, pausieren, aktivieren und entfernen. Die bestehende
@@ -160,7 +160,27 @@ erhält Einstellungen und Aktivierungszustand. Bei fehlendem oder falschem
 Verschlüsselungspasswort bleiben die gespeicherten Zugangsdaten intakt
 und die betroffenen Worker greifen nicht auf die Postfächer zu.
 
-### 11. Produktionsimage für Docker und Coolify
+### 11. Performance und große Postfächer
+
+- Pro Konto alle ungelesenen Mails, die letzten X Tage, ein Startdatum
+  oder nur neue Mails ab Aktivierung auswählen.
+- Header gebündelt abrufen und Absender pro Konto, Ordner, UIDVALIDITY
+  und UID in SQLite speichern. Bei weiteren Scans nur fehlende Header
+  laden und geänderte Regeln lokal anwenden.
+- Den Fortschritt im Dashboard anzeigen. Im Dry Run den gesamten gewählten
+  Bereich auswerten. Im aktiven Betrieb die Verschiebungen weiter begrenzen.
+
+**Abnahme** — Ein Test mit 15.000 ungelesenen Mails liefert im Dry Run
+vollständige Zahlen und verändert keine Mails. Ein Neustart oder eine
+Regeländerung erfordert keinen erneuten Abruf bekannter Header. Neue Mails
+und ein Wechsel der UIDVALIDITY werden erkannt. Die Grenzen der vier Modi
+werden pro Konto geprüft.
+
+**Spätere Option** — Bereits als gelesen markierte Jahrgänge auf Wunsch
+nachträglich prüfen. Alle vier Modi in Schritt 11 berücksichtigen nur
+ungelesene Mails.
+
+### 12. Produktionsimage für Docker und Coolify
 
 - Coolify baut das Image aus dem Git-Repository mit dem Dockerfile.
   Ein schlankes Multi-Stage-Image enthält die Weboberfläche, den Worker
@@ -181,7 +201,7 @@ Neustart und Wiederherstellung bleiben Konten, Regeln, Statistiken und
 offene Aktionen erhalten. Ein langsamer IMAP-Verbindungstest blockiert
 weder das Dashboard noch den Healthcheck.
 
-### 12. Automatische Tests mit GitHub Actions
+### 13. Automatische Tests mit GitHub Actions
 
 - Bei Pushes und Pull Requests PHPUnit, PHPStan und den Code-Style prüfen.
   IMAP-Integrationstests mit isolierten Dovecot-Testpostfächern ausführen.

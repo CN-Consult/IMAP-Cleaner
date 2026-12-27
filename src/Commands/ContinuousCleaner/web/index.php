@@ -29,8 +29,9 @@ scratch. This page gets rid of all links and provides the needed markup only.
     <link rel="stylesheet" href="rules.css?v=<?= hash_file('crc32b', __DIR__.'/rules.css') ?>">
     <link rel="stylesheet" href="activity.css?v=<?= hash_file('crc32b', __DIR__.'/activity.css') ?>">
     <link rel="stylesheet" href="transfer.css?v=<?= hash_file('crc32b', __DIR__.'/transfer.css') ?>">
+    <link rel="stylesheet" href="settings.css?v=<?= hash_file('crc32b', __DIR__.'/settings.css') ?>">
 </head>
-<body class="hold-transition sidebar-mini">
+<body class="hold-transition sidebar-mini" data-empty="<?= empty($status->accounts) ? '1' : '0' ?>">
 <div class="wrapper">
 
     <!-- Navbar -->
@@ -140,6 +141,12 @@ scratch. This page gets rid of all links and provides the needed markup only.
                         <a href="#logs" id="logsNav" class="nav-link" data-nav-item="logs">
                             <i class="nav-icon fas fa-file-medical-alt"></i>
                             <p>Logs</p>
+                        </a>
+                    </li>
+                    <li class="nav-header">SETTINGS</li>
+                    <li class="nav-item">
+                        <a href="#accounts" id="accountsNav" class="nav-link" data-nav-item="settings">
+                            <i class="nav-icon fas fa-user-cog"></i><p>Accounts</p>
                         </a>
                     </li>
                 </ul>
@@ -424,6 +431,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
     </div>
 
     <?php require __DIR__.'/../transfer.php'; ?>
+    <?php require __DIR__.'/../settings.php'; ?>
     <?php require __DIR__.'/../logs.php'; ?>
 
     <!-- Main Footer -->
@@ -454,5 +462,6 @@ scratch. This page gets rid of all links and provides the needed markup only.
 <script src="rules.js?v=<?= hash_file('crc32b', __DIR__.'/rules.js') ?>"></script>
 <script src="activity.js?v=<?= hash_file('crc32b', __DIR__.'/activity.js') ?>"></script>
 <script src="transfer.js?v=<?= hash_file('crc32b', __DIR__.'/transfer.js') ?>"></script>
+<script src="settings.js?v=<?= hash_file('crc32b', __DIR__.'/settings.js') ?>"></script>
 </body>
 </html>

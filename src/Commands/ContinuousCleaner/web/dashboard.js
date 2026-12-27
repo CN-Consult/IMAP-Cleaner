@@ -23,6 +23,7 @@ function refreshWorkers(data) {
         if (worker.nextScan && worker.status !== 'idle' && worker.health === 'warning') {
             label += ' · ' + Math.max(0, worker.nextScan - data.serverTime) + 's';
         }
+        if (worker.dryRun) label = 'Dry run · ' + label;
         health.textContent = label.charAt(0).toUpperCase() + label.slice(1);
         health.title = worker.error?.reason || '';
         if (row.getAttribute('aria-pressed') === 'true') selected = worker;
@@ -31,7 +32,7 @@ function refreshWorkers(data) {
 }
 
 function showHealth(selector, health) {
-    const color = health === "healthy" ? "success" : health === "warning" ? "warning" : "danger";
+    const color = health === "paused" ? "secondary" : health === "healthy" ? "success" : health === "warning" ? "warning" : "danger";
     $(selector).text(health.toUpperCase()).closest('.info-box').find('.info-box-icon')
         .removeClass('bg-secondary bg-danger bg-warning bg-success').addClass('bg-' + color);
 }
@@ -42,17 +43,20 @@ function updateDashboard() {
         dataType: "json",
         timeout: 3000
     }).done(function(data) {
-        const workers = data.workers || [data];
+        const workers = (data.workers || [data]).filter(worker => worker.status !== 'paused');
         const healthy = workers.filter(worker => worker.health === 'healthy').length;
         showHealth('#system-health', data.health);
-        $('#system-workers').text(healthy + ' of ' + workers.length + (workers.length === 1 ? ' worker healthy' : ' workers healthy'));
+        $('#system-workers').text(!workers.length ? 'No active workers' : healthy + ' of ' + workers.length + (workers.length === 1 ? ' worker healthy' : ' workers healthy'));
         $('#dashboardRuntime').text(data.runtimeHuman);
         $('#ops-memory').text(data.memUsageHuman + (data.workers ? ' manager memory' : ' worker memory'));
 
         data = refreshWorkers(data);
         $("#ops-connection").text(data.lastConnection ? Math.max(0, data.serverTime - data.lastConnection) + 's ago' : 'No connection yet');
         $("#ops-connection-date").text(data.lastConnection ? new Date(data.lastConnection * 1000).toLocaleString() : '');
-        const warning = [data.dryRun && 'Dry mode · No mailbox changes', data.error &&
+        const simulation = data.simulation;
+        const summary = simulation && (simulation.white + ' allowed · ' + simulation.black + ' spam · ' +
+            simulation.gray + ' graylist · ' + simulation.unknown + ' for review');
+        const warning = [data.locked && 'Accounts locked · Check the encryption password', data.dryRun && 'Dry mode · No mailbox changes', summary, data.error &&
             (data.error.reason + ' · ' + new Date(data.error.time * 1000).toLocaleString())].filter(Boolean).join(' — ');
         $("#ops-alert").prop('hidden', !warning).text(warning);
 
@@ -390,6 +394,7 @@ $(document).ready(function() {
     $('#yearPrev').on('click',yearPrev);
 
 
+    if (document.body.dataset.empty === '1') return;
     //finally update the Dashboard so that we see something
     updateDashboard();
     currentUpdateInterval = window.setInterval(updateDashboard,1000);

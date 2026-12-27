@@ -13,7 +13,10 @@ final readonly class DashboardAccounts
     public function __construct(SqliteStore $db, array $workers, mixed $requested)
     {
         $accounts = $db->query(
-            'SELECT id,name,email,server,port FROM accounts WHERE imported_at IS NOT NULL ORDER BY name,email,id'
+            'SELECT id,name,email,server,port,(SELECT mode FROM account_settings WHERE account_id=accounts.id) AS mode
+             FROM accounts WHERE imported_at IS NOT NULL
+             AND id NOT IN (SELECT account_id FROM account_settings WHERE secret IS NULL)
+             ORDER BY name,email,id'
         )->fetchAll();
         $selected = $requested ?? $workers[0];
         $id = null;

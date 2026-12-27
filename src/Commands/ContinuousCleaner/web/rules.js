@@ -1,4 +1,5 @@
 $(function () {
+    if (document.body.dataset.empty === '1') return;
     const field = name => document.getElementById('rl-' + name);
     const lists = {white: 'Allow', gray: 'Graylist', black: 'Block'};
     const types = {sender: 'Sender', domain: 'Exact domain', wildcard: 'Wildcard'};

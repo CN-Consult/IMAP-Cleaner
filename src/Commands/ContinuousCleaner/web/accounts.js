@@ -12,7 +12,9 @@ function showAccount(select, note, data, locked = false) {
     select.replaceChildren(...options);
     select.value = selected.id;
     select.disabled = locked || accounts.length === 1;
-    note.textContent = selected.worker ? 'Worker account' : 'No worker assigned. Moves wait until this account runs.';
+    note.textContent = !selected.worker ? 'No worker assigned. Moves wait until this account runs.'
+        : selected.mode === 'paused' ? 'Paused · Moves wait for activation.'
+        : selected.mode === 'dry' ? 'Dry run · Moves wait for activation.' : 'Worker account';
     note.classList.toggle('account-waiting', !selected.worker);
     return selected;
 }
