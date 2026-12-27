@@ -82,6 +82,7 @@ let pieSevenDays = null;
 let pieThirtyDays = null;
 let monthChart = null;
 let yearChart = null;
+let decadeChart = null;
 
 function initializeAllCharts()
 {
@@ -150,6 +151,25 @@ function initializeAllCharts()
     yearChart = new Chart(stackedYearBarChartCanvas, {
         type: 'bar',
         options: stackedBarChartOptions
+    });
+
+    decadeChart = new Chart(document.getElementById('barChartDecade'), {
+        type: 'bar',
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {mode: 'index', intersect: false},
+            scales: {
+                x: {stacked: true, ticks: {autoSkip: false, callback(value) {
+                    const year = this.getLabelForValue(value);
+                    return this.chart.data.datasets[0]?.data[value] === null ? [year, '—'] : year;
+                }}},
+                y: {stacked: true, beginAtZero: true, ticks: {precision: 0}}
+            },
+            plugins: {tooltip: {callbacks: {
+                footer: items => 'Total: ' + items.reduce((sum, item) => sum + item.parsed.y, 0).toLocaleString()
+            }}}
+        }
     });
 
 }
@@ -268,44 +288,30 @@ function monthPrev()
     updateMailboxMonthData(true);
 }
 
-function updateMailboxYearData(_firstLoad=true)
-{
+function yearlyBars(values) {
+    return {
+        labels: values.labels,
+        datasets: [
+            {label:'Blacklisted', backgroundColor:'#f56954', data:values.mails_blacklisted},
+            {label:'Graylisted', backgroundColor:'#d2d6de', data:values.mails_graylisted},
+            {label:'Unknown', backgroundColor:'#f39c12', data:values.mails_unknown},
+            {label:'Whitelisted', backgroundColor:'#00a65a', data:values.mails_whitelisted}
+        ]
+    };
+}
+
+function updateMailboxYearData(firstLoad = true) {
     const account = statsAccount;
-    $.ajax({
-        url: "backend/stats/year/",
-        dataType: "json",
-        data:{
-            account,
-            year:currentYearYear
-        }
-    }).done(function(_data) {
-
-        if (account !== statsAccount) return;
-        yearChart.data = {
-            labels:_data.labels,
-            datasets:[{
-                label:'Blacklisted',
-                backgroundColor: '#f56954',
-                data:_data.mails_blacklisted
-            },{
-                label:'Graylisted',
-                backgroundColor: '#d2d6de',
-                data:_data.mails_graylisted
-            },{
-                label:'Unknown',
-                backgroundColor:'#f39c12',
-                data:_data.mails_unknown
-            },{
-                label:'Whitelisted',
-                backgroundColor: '#00a65a',
-                data:_data.mails_whitelisted
-            }]
-        };
-        yearChart.options.plugins.title.text=currentYearYear;
-
-        let updateMode = 'show';
-        if (!_firstLoad) updateMode = 'resize';
-        yearChart.update(updateMode);
+    const year = currentYearYear;
+    $.getJSON('backend/stats/year/', {account, year}).done(data => {
+        if (account !== statsAccount || year !== currentYearYear) return;
+        const mode = firstLoad ? 'show' : 'resize';
+        yearChart.data = yearlyBars(data);
+        yearChart.options.plugins.title.text = year;
+        yearChart.update(mode);
+        decadeChart.data = yearlyBars(data.annual);
+        $('#annual-range').text((year - 9) + ' – ' + year);
+        decadeChart.update(mode);
     });
 }
 function yearNext()

@@ -128,6 +128,36 @@ final readonly class RuleManager
     }
 
     /** All changes are scoped to one account and one reviewed configuration snapshot. */
+    public function transfer(array $data, ?array $upload, ?string $token): array
+    {
+        $entries = $this->readUpload($data, $upload);
+        $rows = $this->rows();
+        $revision = $this->revision($rows);
+        $expected = hash('sha256', serialize([$revision, $entries]));
+        if ($token !== null) {
+            if (!hash_equals($expected, $token)) {
+                throw new LogicException('Rules changed. Preview the file again.');
+            }
+            return ['added' => $this->change(['action' => 'import', 'revision' => $revision] + $data, $upload)];
+        }
+        $seen = [];
+        foreach ($rows as $row) {
+            $seen[$row['verdict']][$row['scope']][$row['value']] = true;
+        }
+        $items = [];
+        $added = 0;
+        foreach ($entries as [$rule]) {
+            $verdict = $rule->verdict->value;
+            $scope = $rule->scope->value;
+            $value = $rule->value;
+            $skip = isset($seen[$verdict][$scope][$value]);
+            $seen[$verdict][$scope][$value] = true;
+            $added += (int) !$skip;
+            $items[] = compact('verdict', 'scope', 'value', 'skip');
+        }
+        return ['token' => $expected, 'rows' => $items, 'added' => $added];
+    }
+
     public function change(array $data, ?array $upload = null): int
     {
         $entries = ($data['action'] ?? '') === 'import' ? $this->readUpload($data, $upload) : null;

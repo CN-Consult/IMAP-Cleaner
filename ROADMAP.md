@@ -126,6 +126,18 @@ unterschiedlichen Regeln werden gleichzeitig überwacht. Bei Ausfall eines
 Kontos läuft das andere weiter. Nach Wiederverbindung und Neustart gibt es
 weder vertauschte Nachrichten noch doppelt ausgeführte Aktionen.
 
+### 9a. Historische Daten über die Weboberfläche übernehmen · v2.0.0-beta.5
+
+- Unter „Import & Export“ das Zielkonto auswählen, alte JSON-Monatsdateien
+  einzeln oder gesammelt einlesen und bestehende Regellisten übernehmen.
+- Vor der Bestätigung Zeitraum, Tageswerte, Summen, Duplikate und auffällige
+  Jahreszahlen anzeigen. Jahreskorrekturen nur auf ausdrückliche Auswahl anwenden.
+- Bestehende Daten schützen und Kontostatistiken separat exportieren.
+
+**Abnahme** — Die Vorschau verändert keine Daten. Wiederholte Importe zählen
+nichts doppelt. Fehlerhafte Dateien hinterlassen keine Teilimporte. Die
+Statistiken anderer Konten und die laufenden Worker-Zähler bleiben erhalten.
+
 ### 10. Docker und Coolify · v2.0.0-rc.1
 
 - Multi-Stage-Image mit Webserver und überwachtem Worker in einem Container

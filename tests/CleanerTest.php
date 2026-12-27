@@ -275,8 +275,14 @@ final class CleanerTest extends TestCase
             self::assertSame($status['nextScan'], $updated['nextScan']);
             $db = new Database(SqliteStore::open($this->path), $status['accounts'][0]['id']);
             $db->incrementValue('mails_blacklisted', new DateTimeImmutable('2024-02-29'), 7);
+            $db->incrementValue('mails_blacklisted', new DateTimeImmutable('2024-12-31'), 5);
+            $db->incrementValue('mails_graylisted', new DateTimeImmutable('2015-01-01'), 2);
+            $db->incrementValue('mails_graylisted', new DateTimeImmutable('2014-12-31'), 11);
             $year = json_decode($this->fetch($url.'backend/stats/year/?year=2024', $cookie), true, flags: JSON_THROW_ON_ERROR);
             self::assertSame(7, $year['mails_blacklisted'][1]);
+            self::assertSame(range(2015, 2024), $year['annual']['labels']);
+            self::assertSame([2, null, null, null, null, null, null, null, null, 0], $year['annual']['mails_graylisted']);
+            self::assertSame(12, $year['annual']['mails_blacklisted'][9]);
             foreach (['adminlte/css/adminlte.min.css', 'adminlte/js/adminlte.min.js', 'external/chart.min.js'] as $asset) {
                 self::assertNotEmpty($this->fetch($url.$asset, $cookie));
             }
@@ -292,6 +298,60 @@ final class CleanerTest extends TestCase
             self::assertSame(1, $result['total']);
             self::assertSame('Matched rule', $result['items'][0]['reason']);
             $this->fetch($api, $cookie, ['from' => '2025-02-29'], $matches[1], 400);
+        } finally {
+            $worker->stop();
+        }
+    }
+
+    public function testStatisticsPreviewAndConfirmedTransfer(): void
+    {
+        TestMailbox::seed();
+        $worker = $this->command('continuousCleaner', '--webServerPort=18098');
+        $worker->start();
+        try {
+            $this->waitForSleep($worker);
+            $url = 'http://127.0.0.1:18098/';
+            $cookie = $this->login($url);
+            $api = $url.'backend/transfer/?account=1';
+            $this->fetch($api.'&export=1', '', expected: 401);
+            self::assertSame(1, preg_match('/name="csrf-token" content="([a-f0-9]+)"/', $this->fetch($url, $cookie), $matches));
+            $files = [];
+            foreach (glob(__DIR__.'/fixtures/legacy/*.json') as $path) {
+                $files[] = ['name' => basename($path), 'text' => file_get_contents($path)];
+            }
+            $db = SqliteStore::open($this->path);
+            $stats = new Database($db, 1);
+            $stats->incrementValue('mails_blacklisted', new DateTimeImmutable('2024-02-29'), 7);
+            $db->query("INSERT INTO accounts(server,port,email,name,imported_at) VALUES('localhost',993,'other@example.test','Other',CURRENT_TIMESTAMP)");
+            $post = fn ($data, $code = 200) => json_decode($this->fetch($api, $cookie, $data, $matches[1], $code), true);
+            $this->fetch($api, $cookie, ['files' => $files], '', 403);
+            $raw = $post(['files' => $files]);
+            self::assertSame('0024-02', $raw['rows'][0]['target']);
+            self::assertTrue($raw['rows'][0]['suspect']);
+            self::assertTrue($raw['rows'][1]['mismatch']);
+            $post(['files' => [...$files, $files[0]]], 422);
+            $post(['files' => [...$files, ['name' => '2025-01.json', 'text' => '{']]], 422);
+            $data = ['files' => $files, 'correct' => true];
+            $preview = $post($data);
+            self::assertSame(['2024-02-28', '2024-02-29'], $preview['range']);
+            self::assertSame(1, $preview['overlap']);
+            self::assertSame(12, $preview['totals']['mails_whitelisted']);
+            self::assertSame(17, $preview['totals']['mails_processed']);
+            self::assertSame(0, $stats->getMonthSums(2024, '02')['mails_processed']);
+            $post($data + ['token' => $raw['token']], 409);
+            $data['token'] = $preview['token'];
+            $this->fetch($url.'backend/transfer/?account=2', $cookie, $data, $matches[1], 409);
+            self::assertSame(2, $post($data)['added']);
+            $post($data, 409);
+            self::assertSame(0, $post(['files' => $files])['added']);
+            self::assertSame(10, $stats->getMonthSums(2024, '02')['mails_blacklisted']);
+            self::assertSame(17, $stats->getMonthSums(2024, '02')['mails_processed']);
+            $year = json_decode($this->fetch($url.'backend/stats/year/?year=2025', $cookie), true);
+            self::assertSame(10, $year['annual']['mails_blacklisted'][8]);
+            self::assertSame(2, $year['annual']['mails_graylisted'][8]);
+            $csv = $this->fetch($api.'&export=1', $cookie);
+            self::assertStringContainsString('2024-02-29,2,2,7,0,4', $csv);
+            self::assertStringNotContainsString('2024-02', $this->fetch($url.'backend/transfer/?account=2&export=1', $cookie));
         } finally {
             $worker->stop();
         }

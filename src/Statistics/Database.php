@@ -79,6 +79,23 @@ class Database
         return $this->totals(sprintf('%04d-%02d', $year, $month));
     }
 
+    public function annualTotals(int $through): array
+    {
+        $years = array_fill_keys(range($through - 9, $through), null);
+        $rows = $this->db->query(
+            'SELECT substr(day,1,4) AS year, metric, SUM(amount) AS total
+             FROM statistics WHERE account_id=? AND day>=? AND day<?
+             GROUP BY year, metric',
+            [$this->account, sprintf('%04d-', $through - 9), sprintf('%04d~', $through)]
+        );
+        foreach ($rows as $row) {
+            $year = (int) $row['year'];
+            $years[$year] ??= array_fill_keys(self::METRICS, 0);
+            $years[$year][$row['metric']] = (int) $row['total'];
+        }
+        return $years;
+    }
+
     private function totals(string $prefix): array
     {
         $result = array_fill_keys(self::METRICS, 0);

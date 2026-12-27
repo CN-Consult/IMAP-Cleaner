@@ -2,13 +2,14 @@
 
 $statsDB = require(__DIR__."/../../init.php");
 
-//month is in format 2023-10 for october 2023
-if (!isset($_GET["year"])) {
-    die("Parameter year missing!");
+$year = filter_var($_GET['year'] ?? null, FILTER_VALIDATE_INT, [
+    'options' => ['min_range' => 10, 'max_range' => 9999],
+]);
+if (!$year) {
+    http_response_code(400);
+    exit;
 }
-$year = $_GET["year"];
-
-
+header('Content-Type: application/json');
 
 $months = ["01","02","03","04","05","06","07","08","09","10","11","12"];
 $monthNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sept","Oct","Nov","Dec"];
@@ -32,4 +33,11 @@ foreach ($months as $index => $month) {
     }
 }
 
+$annual = array_fill_keys(array_keys($frontendData), []);
+foreach ($statsDB->annualTotals($year) as $label => $values) {
+    foreach ($annual as $key => $_) {
+        $annual[$key][] = $key === 'labels' ? $label : ($values[$key] ?? null);
+    }
+}
+$frontendData['annual'] = $annual;
 echo json_encode($frontendData);

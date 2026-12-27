@@ -22,3 +22,5 @@
 
 # Private downloads from the rule manager
 imap-cleaner-rules*.json
+
+imap-cleaner-statistics*.csv

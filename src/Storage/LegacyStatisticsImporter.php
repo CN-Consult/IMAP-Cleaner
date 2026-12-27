@@ -37,16 +37,21 @@ final readonly class LegacyStatisticsImporter
                 if (!$date || $date->format('Y-m-d') !== $day || $date->format('Y-m') !== $month) {
                     throw new RuntimeException("Invalid statistics date in $month");
                 }
-                $this->save($source, $day, $values);
-                foreach (array_keys($values['mails_whitelisted_values'] ?? []) as $identifier) {
-                    $this->db->query(
-                        'INSERT INTO legacy_identifiers(account_id,day,identifier) VALUES(?,?,?)',
-                        [$this->account, $day, $identifier]
-                    );
-                }
             }
-            if (!$data['days']) {
-                $this->save($source, $month, $data['sums'] ?? []);
+            $this->insertDays($source, $data['days'] ?: [$month => $data['sums'] ?? []]);
+        }
+    }
+
+    /** The caller validates dates and owns the import transaction. */
+    public function insertDays(string $source, array $days): void
+    {
+        foreach ($days as $day => $values) {
+            $this->save($source, $day, $values);
+            foreach (array_keys($values['mails_whitelisted_values'] ?? []) as $identifier) {
+                $this->db->query(
+                    'INSERT INTO legacy_identifiers(account_id,day,identifier) VALUES(?,?,?) ON CONFLICT DO NOTHING',
+                    [$this->account, $day, $identifier]
+                );
             }
         }
     }

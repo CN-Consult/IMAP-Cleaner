@@ -28,6 +28,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
     <link rel="stylesheet" href="dashboard.css?v=<?= hash_file('crc32b', __DIR__.'/dashboard.css') ?>">
     <link rel="stylesheet" href="rules.css?v=<?= hash_file('crc32b', __DIR__.'/rules.css') ?>">
     <link rel="stylesheet" href="activity.css?v=<?= hash_file('crc32b', __DIR__.'/activity.css') ?>">
+    <link rel="stylesheet" href="transfer.css?v=<?= hash_file('crc32b', __DIR__.'/transfer.css') ?>">
 </head>
 <body class="hold-transition sidebar-mini">
 <div class="wrapper">
@@ -129,6 +130,12 @@ scratch. This page gets rid of all links and provides the needed markup only.
                         </ul>
                     </li>
                     <?php endforeach; ?>
+                    <li class="nav-item">
+                        <a href="#transfer" id="transferNav" class="nav-link" data-nav-item="transfer">
+                            <i class="nav-icon fas fa-exchange-alt"></i>
+                            <p>Import &amp; Export</p>
+                        </a>
+                    </li>
                     <li class="nav-item">
                         <a href="#logs" id="logsNav" class="nav-link" data-nav-item="logs">
                             <i class="nav-icon fas fa-file-medical-alt"></i>
@@ -398,12 +405,25 @@ scratch. This page gets rid of all links and provides the needed markup only.
                         </div>
                     </div>
                 </div>
+                <section class="card card-primary">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap mb-2">
+                            <h2 class="h5 mb-0">Annual totals</h2>
+                            <span id="annual-range" class="rq-sub"></span>
+                        </div>
+                        <div style="position:relative; height:280px">
+                            <canvas id="barChartDecade" role="img" aria-label="Annual classifications for ten years"></canvas>
+                        </div>
+                        <p class="rq-sub mb-0 mt-2">Each bar sums the available months. A dash marks a year without records.</p>
+                    </div>
+                </section>
                 <!-- /.row -->
             </div><!-- /.container-fluid -->
         </section>
         <!-- /.content -->
     </div>
 
+    <?php require __DIR__.'/../transfer.php'; ?>
     <?php require __DIR__.'/../logs.php'; ?>
 
     <!-- Main Footer -->
@@ -433,5 +453,6 @@ scratch. This page gets rid of all links and provides the needed markup only.
 <script src="reviews.js?v=<?= hash_file('crc32b', __DIR__.'/reviews.js') ?>"></script>
 <script src="rules.js?v=<?= hash_file('crc32b', __DIR__.'/rules.js') ?>"></script>
 <script src="activity.js?v=<?= hash_file('crc32b', __DIR__.'/activity.js') ?>"></script>
+<script src="transfer.js?v=<?= hash_file('crc32b', __DIR__.'/transfer.js') ?>"></script>
 </body>
 </html>

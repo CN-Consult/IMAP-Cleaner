@@ -1,0 +1,7 @@
+{
+    "month": "0024-02",
+    "days": {
+        "0024-02-29": {"mails_graylisted": 2, "mails_processed": 2}
+    },
+    "sums": {"mails_graylisted": 2, "mails_processed": 2}
+}

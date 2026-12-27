@@ -1,0 +1,8 @@
+{
+    "month": "2024-02",
+    "days": {
+        "2024-02-28": {"mails_whitelisted": 10, "mails_blacklisted": 3, "mails_processed": 13},
+        "2024-02-29": {"mails_whitelisted": 2, "mails_processed": 2}
+    },
+    "sums": {"mails_whitelisted": 2, "mails_blacklisted": 3, "mails_processed": 15}
+}

@@ -141,6 +141,36 @@ The sidebar has separate charts for each configured account. Accounts that
 remain in SQLite without a worker can still be managed. Their pending moves
 wait until that account runs again.
 
+## Import & Export
+
+Select an initialized account before choosing files. For historical statistics
+select one or more original `YYYY-MM.json` files from the same
+`data/statsDB/<email>/` directory. The browser sends a JSON batch of up to
+240 files (8 MiB request including encoding). Split larger batches. No mailbox
+credentials or mail bodies are required. The month files do not identify their
+owner, so verify the destination before confirming.
+
+Preview validates the entire selection without writing. Daily counters take
+precedence over inconsistent monthly totals. Month-only totals appear in the
+year chart. The optional year correction maps 00xx to 20xx in the preview
+and on confirmation. Verify it **before the first import**. The original source
+month is the duplicate key within the account. Already imported files are
+skipped even if their contents or the correction option change. Separate
+sources mapping to the same date are added. Worker totals remain separate
+and are included in charts, so avoid importing counts for mail already
+processed by the worker. Historical counts do not create log entries.
+
+Use **Export statistics (CSV)** for the selected account's combined counters
+by date, including month-only rows where applicable. Use a database backup
+for a restorable copy. Under **Rules**, preview one legacy list or rule export
+at a time. New active rules apply on the next scan. The existing Rules page
+also offers a rule export. Dry mode only permits preview and export for
+initialized accounts.
+
+For a synthetic test, select both JSON files from `tests/fixtures/legacy/`
+and compare the February 2024 preview with and without year correction.
+Use `example.domains` in the Rules tab to try a wildcard and an exact domain.
+
 ## Managing rules
 
 Open [Rules](http://127.0.0.1:8080/#rules) in the signed-in dashboard.
