@@ -217,7 +217,53 @@ anhand echter Mails verfeinern. Ordner, Lesestatus, Trefferstatistiken und
 vorgemerkte Verschiebungen bleiben unverändert. Der aktive Worker verwendet
 die gespeicherten Regeln beim nächsten Scan.
 
-### 14. Automatische Tests mit GitHub Actions
+## Triage und MCP
+
+### 14. Triage in der Weboberfläche · v2.0.0-beta.13
+
+- Neue und bestehende offene Mails starten mit `needs-triage`. Im Dry Run
+  und in der Quarantäne lassen sich einzelne Mails auf `in-triage` oder
+  `needs-manual-triage` setzen und wieder zurückstellen.
+- Status, Begründung, Bearbeiter und Zeitpunkt je Konto und Mail speichern.
+  Die Review Queue nach Status filtern und die Anzahlen im Dashboard zeigen.
+
+**Abnahme** — Der gesamte Ablauf lässt sich manuell durchspielen. Scans und
+Neustarts erhalten den Status. Statusänderungen erzeugen weder Regeln noch
+Verschiebungen und verändern den Lesestatus nicht.
+
+### 15. MCP-Server mit Lesezugriff · v2.0.0-beta.14
+
+- Streamable HTTP im bestehenden Container anbieten. MCP bleibt bis zur
+  Freigabe deaktiviert. In Settings API-Keys mit Kontofreigaben erzeugen
+  und widerrufen, nur Hashes speichern und die Einrichtung für Codex und
+  Claude Code anzeigen. Zugriffe ohne Schlüssel oder Mailtexte protokollieren.
+- Mit `list_accounts`, `get_triage_stats`, `get_triage_batch` und
+  `get_message_preview` freigegebene Mails untersuchen. Für mehrere
+  Vorschauen eine IMAP-Verbindung nutzen.
+- Mit `get_domain_summary`, `get_sender_history` und `preview_rule` die
+  Verteilung und die Auswirkungen möglicher Regeln prüfen.
+
+**Abnahme** — Ein MCP-Client analysiert 500 Testmails in Gruppen und schlägt
+Regeln vor. Kontogrenzen und Widerruf werden geprüft. Postfach, Triage und
+Regeln bleiben unverändert.
+
+### 16. Autonome KI-Triage · v2.0.0-beta.15
+
+- Schreibrechte je Schlüssel und Konto getrennt für Absender-, Domain- und
+  Wildcard-Sperren vergeben. Nur zu vorliegenden Fällen passende Regeln
+  erlauben, breite Wildcards gesondert absichern und Konflikte prüfen.
+- Gruppen zeitlich begrenzt reservieren. Mit `create_rule`,
+  `mark_for_manual_triage` und `submit_triage_batch` eindeutigen Spam
+  klassifizieren und unklare Fälle mit Begründung an Menschen übergeben.
+- Herkunft und Entscheidungen pro Durchlauf protokollieren, Ergebnisse
+  anzeigen und neu erstellte Regeln gemeinsam deaktivierbar machen.
+
+**Abnahme** — Ein Client arbeitet die Queue im Dry Run selbstständig ab.
+Unklare Fälle bleiben zur manuellen Prüfung sichtbar. Abgebrochene
+Reservierungen laufen aus. Ein Durchlauf ist nachvollziehbar und seine
+neuen Regeln lassen sich deaktivieren, ohne bestehende Regeln zu verändern.
+
+### 17. Automatische Tests mit GitHub Actions
 
 - Bei Pushes und Pull Requests PHPUnit, PHPStan und den Code-Style prüfen.
   IMAP-Integrationstests mit isolierten Dovecot-Testpostfächern ausführen.
