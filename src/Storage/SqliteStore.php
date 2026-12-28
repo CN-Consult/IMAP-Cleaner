@@ -9,7 +9,7 @@ use RuntimeException;
 final class SqliteStore
 {
     private const APPLICATION_ID = 0x494D4150;
-    private const VERSION = 9;
+    private const VERSION = 10;
 
     private function __construct(private Sqlite $pdo)
     {

@@ -99,3 +99,12 @@ Start with the original encryption password. If accounts are locked,
 restore that password and restart. Replacing the variable does not rotate
 the key. For a downgrade, restore the pre-update snapshot with the
 matching older image. A SQLite restore cannot reverse IMAP moves.
+
+## Optional MCP access
+
+[Configure MCP](README.md#read-only-mcp-server) under Settings after
+deployment. It uses the existing internal HTTPS host and port. Forward
+the `Authorization` and `MCP-Protocol-Version` headers to `/mcp/` and
+exclude authorization headers and request bodies from proxy logs.
+Do not expose another port. The bearer key belongs in the client
+environment. The service is disabled by default.

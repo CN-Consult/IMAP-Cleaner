@@ -12,7 +12,7 @@ final readonly class ImapServer implements MailServer
     ) {
     }
 
-    public function open(string $folder, bool $readOnly = false): ImapClient
+    public function open(string $folder, bool $readOnly = false): MailboxSession
     {
         return MailboxSession::open($this->host, $this->port, $this->user, $this->password, $folder, $readOnly);
     }

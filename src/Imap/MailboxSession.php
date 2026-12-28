@@ -96,18 +96,47 @@ final class MailboxSession extends ImapConnection implements ImapClient
 
     public function readPreview(int $uid): array
     {
-        foreach ($this->fetch(['INTERNALDATE', 'BODY.PEEK[TEXT]<0.8192>'], $uid) as $response) {
+        return $this->previewParts([$uid])[$uid] ?? throw new RuntimeException("Missing preview for UID $uid");
+    }
+
+    /** Fetch a bounded batch with one search and two PEEK fetches on an examined folder. */
+    public function unreadPreviews(array $uids): array
+    {
+        if (!$this->readOnly || !$uids || count($uids) > 50) {
+            throw new \LogicException('Expected 1–50 messages in a read-only mailbox.');
+        }
+        $unread = array_values(array_intersect($uids, $this->findUids(['UID', Str::set($uids), 'UNSEEN', 'UNDELETED'])));
+        if (!$unread) {
+            return [];
+        }
+        $headers = $this->readHeaders($unread);
+        $results = [];
+        foreach ($this->previewParts($unread) as $uid => $part) {
+            if (isset($headers[$uid])) {
+                $results[$uid] = ['header' => $headers[$uid]] + $part;
+            }
+        }
+        return $results;
+    }
+
+    private function previewParts(array $uids): array
+    {
+        $parts = [];
+        foreach ($this->fetch(['INTERNALDATE', 'BODY.PEEK[TEXT]<0.8192>'], $uids) as $response) {
             $fields = $response->tokenAt(3);
-            if ($fields instanceof \DirectoryTree\ImapEngine\Connection\Responses\Data\ListData
-                && (int) $fields->lookup('UID')?->value === $uid) {
+            if (!$fields instanceof \DirectoryTree\ImapEngine\Connection\Responses\Data\ListData) {
+                continue;
+            }
+            $uid = (int) $fields->lookup('UID')?->value;
+            if (in_array($uid, $uids, true) && $fields->lookup('INTERNALDATE')) {
                 $date = \DateTimeImmutable::createFromFormat('j-M-Y H:i:s O', trim($fields->lookup('INTERNALDATE')?->value ?? ''));
-                return [
+                $parts[$uid] = [
                     'body' => (string) ($fields->lookup('<0>')?->value ?? ''),
                     'receivedAt' => $date ? $date->format(DATE_ATOM) : null,
                 ];
             }
         }
-        throw new RuntimeException("Missing preview for UID $uid");
+        return $parts;
     }
 
     public function readHeader(int $uid): string

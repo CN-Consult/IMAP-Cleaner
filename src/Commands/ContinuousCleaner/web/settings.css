@@ -33,3 +33,26 @@
 
 body[data-empty="1"] .nav-sidebar li:not(.nav-header):not(:has(#accountsNav)),
 body[data-empty="1"] .rq-link, body[data-empty="1"] .dashboard { display: none !important; }
+
+.mcp { padding: 1.4rem clamp(1rem, 2vw, 2rem) 2rem; color: #233346; }
+.mcp [hidden] { display: none !important; }
+.mcp .ops-heading, .mc-bar, .mc-banner { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.mcp .ops-heading, .mc-bar { justify-content: space-between; }
+.mcp .rq-panel { padding: 1.25rem; }
+.mcp h2 { font-size: 1.15rem; font-weight: 600; margin: 0; }
+.mc-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; gap: 1.25rem; }
+.mc-banner { margin: 1rem 0; }
+#mc-endpoint { flex: 1 1 12rem; min-width: 0; color: #234a74; }
+#mc-status { font-size: .85rem; padding: .4rem .65rem; }
+#mc-client { max-width: 12rem; }
+#mc-form, #mc-secret, .mc-warning, #mc-code { padding: 1rem; border-radius: .45rem; background: #f3f6fa; }
+#mc-form legend { font-size: .94rem; font-weight: 600; }
+#mc-options label { display: block; font-weight: 400; }
+#mc-options input { margin-right: .55rem; }
+#mc-secret { background: #e6f4ff; }
+.mc-warning { color: #674910; background: #fff6dd; font-size: .88rem; }
+#mc-code { white-space: pre-wrap; overflow-wrap: anywhere; color: #14365e; }
+.mcp .rq-sub { margin: .55rem 0 1rem; }
+#mc-list > div { border-top: 1px solid #e1e7ef; padding: 1rem 0; }
+#mc-list .rq-sub { margin: .3rem 0 0; }
+@media (max-width: 1080px) { .mc-layout { grid-template-columns: minmax(0, 1fr); } }

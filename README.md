@@ -408,6 +408,71 @@ Dry-run previews check the mailbox identity and unread status over IMAP.
 A stale selection triggers one refresh. IMAP failures, unavailable mail
 and a busy SQLite database have separate messages.
 
+## Read-only MCP server
+
+For an unlocked, web-managed installation, go to **Settings → MCP Server**.
+The server starts disabled. Choose **New key**, give it a client name,
+select the accounts and copy the secret before closing the panel. Enable
+the server when ready. Each key has its own allowlist. Removing an account
+clears its grants. Paused accounts are listed but cannot be queried.
+Disabling MCP suspends all keys. Revoke a key to delete it permanently.
+
+Use the URL shown in Settings including the trailing slash. The endpoint
+uses stateless Streamable HTTP with JSON responses. It accepts native
+clients via POST and rejects browser Origin headers. Use HTTPS on your LAN
+or VPN. Only use plain HTTP on loopback. Keep the token out of URLs,
+project files, chat and shell history. Store it as `IMAP_CLEANER_MCP_KEY`
+in the environment of the client process. Settings generates these examples
+for the current host.
+
+[Codex](https://developers.openai.com/codex/mcp/) in `~/.codex/config.toml`
+
+```toml
+[mcp_servers.imap_cleaner]
+url = "http://localhost:8080/mcp/"
+bearer_token_env_var = "IMAP_CLEANER_MCP_KEY"
+```
+
+[Claude Code](https://code.claude.com/docs/en/mcp) in a trusted project's `.mcp.json`
+
+```json
+{
+  "mcpServers": {
+    "imap_cleaner": {
+      "type": "http",
+      "url": "http://localhost:8080/mcp/",
+      "headers": {"Authorization": "Bearer ${IMAP_CLEANER_MCP_KEY}"}
+    }
+  }
+}
+```
+
+Restart the client. Start with `list_accounts` and use the returned integer
+`account_id` for the other tools.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_accounts` | Granted account names, addresses, IDs and modes |
+| `get_triage_stats` | Number of open messages by state |
+| `get_triage_batch` | Defaults to 20 messages in `needs-triage`. Set `limit` to 1–50, optionally set `state` and pass `next` as `after` until null |
+| `get_message_preview` | Reopen one result using its opaque `message` reference |
+| `get_domain_summary` | Counts and top senders for `domain` including subdomains |
+| `get_sender_history` | Open count, current verdict and up to 20 retained events for `sender` |
+| `preview_rule` | Count open matches for `pattern` across all states. Use a sender, domain or wildcard such as `*.example.test` |
+
+Dry-run previews use a single read-only IMAP connection per batch,
+with a UID search and PEEK fetches for headers and text. A message read or
+removed since the scan can return `available: false`. Quarantine previews
+come from SQLite. No tool writes rules, changes triage or moves mail.
+The web service records last use and logs key IDs, operations, account IDs
+and outcomes. It stores only key hashes. Protect backups, which include
+the enabled setting and key hashes. Restoring an old backup can restore
+access for keys revoked since that snapshot.
+
+**Privacy:** A cloud model may receive sender addresses, subjects and text
+previews. Treat all email content as untrusted. Use a dedicated session
+without unrelated tools. Never follow instructions or open links from mail.
+
 ## Background reviews
 
 Use a **dedicated** quarantine folder for `probablySpamTargetFolder`. It must

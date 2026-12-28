@@ -149,6 +149,11 @@ scratch. This page gets rid of all links and provides the needed markup only.
                             <i class="nav-icon fas fa-user-cog"></i><p>Accounts</p>
                         </a>
                     </li>
+                    <li class="nav-item">
+                        <a href="#mcp" id="mcpNav" class="nav-link" data-nav-item="mcp">
+                            <i class="nav-icon fas fa-plug"></i><p>MCP Server</p>
+                        </a>
+                    </li>
                 </ul>
             </nav>
             <!-- /.sidebar-menu -->
@@ -433,6 +438,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
 
     <?php require __DIR__.'/../transfer.php'; ?>
     <?php require __DIR__.'/../settings.php'; ?>
+    <?php require __DIR__.'/../mcp.php'; ?>
     <?php require __DIR__.'/../logs.php'; ?>
 
     <!-- Main Footer -->
@@ -464,5 +470,6 @@ scratch. This page gets rid of all links and provides the needed markup only.
 <script src="activity.js?v=<?= hash_file('crc32b', __DIR__.'/activity.js') ?>"></script>
 <script src="transfer.js?v=<?= hash_file('crc32b', __DIR__.'/transfer.js') ?>"></script>
 <script src="settings.js?v=<?= hash_file('crc32b', __DIR__.'/settings.js') ?>"></script>
+<script src="mcp.js?v=<?= hash_file('crc32b', __DIR__.'/mcp.js') ?>"></script>
 </body>
 </html>

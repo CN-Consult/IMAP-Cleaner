@@ -16,9 +16,9 @@ def docker(*args):
     return subprocess.check_output(['docker', *args], text=True).strip()
 
 
-def request(path, body=None, cookie='', csrf=''):
+def request(path, body=None, cookie='', csrf='', extra=None):
     client = http.client.HTTPConnection('127.0.0.1', port, timeout=12)
-    headers = {'Cookie': cookie}
+    headers = {'Cookie': cookie, **(extra or {})}
     if csrf:
         headers.update({'X-CSRF-Token': csrf, 'Content-Type': 'application/json'})
         body = json.dumps(body)
@@ -99,6 +99,26 @@ with ExitStack() as cleanup:
 
     assert request(api, dict(account, action='save'), cookie, csrf)[0] == 200
     row = json.loads(request(api, cookie=cookie)[1])['items'][0]
+    settings = '/backend/mcp/'
+    assert request('/mcp/')[0] == 404
+    assert request(settings)[0] == 401
+    assert request(settings, dict(action='toggle', enabled=True), cookie, 'bad')[0] == 403
+    assert request(settings, dict(action='toggle', enabled=True), cookie, csrf)[0] == 200
+    assert request('/mcp/', cookie=cookie)[0] == 401
+    token = json.loads(request(settings, dict(action='create', name='Smoke', accounts=[row['id']]), cookie, csrf)[1])['secret']
+    auth = {'Authorization': 'Bearer ' + token}
+    assert request('/mcp/', extra=auth)[0] == 405
+    assert request('/mcp/', extra=dict(auth, Origin='https://invalid.test'))[0] == 403
+    rpc = dict(jsonrpc='2.0', id=1, method='tools/list')
+    result = request('/mcp/', rpc, csrf='unused', extra=auth)
+    assert result[0] == 200 and len(json.loads(result[1])['result']['tools']) == 7, result[0]
+    listing = request(settings, cookie=cookie)[1]
+    assert token not in listing and 'digest' not in listing
+    info = json.loads(listing)['keys'][0]
+    assert info['last_used']
+    assert request(settings, dict(action='revoke', id=info['id']), cookie, csrf)[0] == 200
+    assert request('/mcp/', extra=auth)[0] == 401
+    assert token not in docker('logs', container)
     assert request(api, dict(row, action='mode', mode='dry'), cookie, csrf)[0] == 200
     for _ in range(25):
         workers = json.loads(request(api, cookie=cookie)[1])['workers']
@@ -138,7 +158,7 @@ with ExitStack() as cleanup:
     # Recreate the previous schema on the restored copy to exercise startup migration.
     docker('run', '--rm', *mount, '--entrypoint', 'php', image, '-r', '''
         $db=new PDO("sqlite:/data/cleaner.sqlite");
-        $db->exec("DROP TRIGGER close_triage; DROP TABLE review_triage; DROP TRIGGER clear_dry_reviews; DROP TABLE dry_reviews; DROP TABLE scan_cache");
+        $db->exec("DROP TRIGGER remove_mcp_access; DROP TABLE mcp_grants; DROP TABLE mcp_keys; DROP TABLE mcp_settings; DROP TRIGGER close_triage; DROP TABLE review_triage; DROP TRIGGER clear_dry_reviews; DROP TABLE dry_reviews; DROP TABLE scan_cache");
         foreach (["start_uid","start_validity","scan_days","scan_date","scope"] as $column) {
             $db->exec("ALTER TABLE account_settings DROP COLUMN $column");
         }

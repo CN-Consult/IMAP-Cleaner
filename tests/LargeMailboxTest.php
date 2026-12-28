@@ -108,6 +108,27 @@ final class LargeMailboxTest extends TestCase
         self::assertSame(1, $reviews->decide(3, $initial['revision'], 'white:sender', $other));
     }
 
+    public function testReadOnlyPreviewBatchSkipsReadAndMissingMessages(): void
+    {
+        foreach (['First', 'Read', 'Last'] as $subject) {
+            TestMailbox::deliver('sender@example.test', $subject);
+        }
+        $imap = TestMailbox::connect();
+        $ids = imap_search($imap, 'ALL', SE_UID);
+        imap_setflag_full($imap, '2', '\\Seen');
+        imap_close($imap);
+        $client = $this->server->open('INBOX', true);
+        try {
+            $previews = $client->unreadPreviews([...$ids, max($ids) + 1]);
+            self::assertSame([$ids[0], $ids[2]], array_keys($previews));
+            self::assertStringContainsString('Subject: Last', $previews[$ids[2]]['header']);
+            self::assertStringContainsString('Synthetic test message.', $previews[$ids[0]]['body']);
+            self::assertSame([$ids[0], $ids[2]], $client->unreadUids());
+        } finally {
+            $client->disconnect();
+        }
+    }
+
     public function testLargeDryRun(): void
     {
         $time = time();

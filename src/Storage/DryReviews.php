@@ -139,15 +139,20 @@ final readonly class DryReviews
         if (!$available) {
             throw new LogicException('Message was read, moved or removed. The next scan will update the queue.', 410);
         }
+        return self::preview($row['sender'], $header, $part);
+    }
+
+    public static function preview(?string $sender, string $header, array $part): array
+    {
         try {
             $mail = (new HeaderParser())->parse($header);
         } catch (MailParseException) {
             $mail = null;
         }
-        if ($mail?->sender->value !== $row['sender']) {
+        if ($mail?->sender->value !== $sender) {
             throw new LogicException('Sender changed.');
         }
-        return ReviewRepository::patterns($row['sender']) + [
+        return ReviewRepository::patterns($sender) + [
             'preview' => TextPreview::extract($header, $part['body']),
             'subject' => $mail?->subject, 'display_name' => $mail?->displayName,
             'received_at' => $part['receivedAt'] ?? $mail?->date->format(DATE_ATOM),
