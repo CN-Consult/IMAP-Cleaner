@@ -1,5 +1,7 @@
 <?php
 
+use ImapCleaner\Imap\ImapFailure;
+use ImapCleaner\Storage\ReviewImpact;
 use ImapCleaner\Storage\ReviewRepository;
 use ImapCleaner\Storage\DryReviews;
 use ImapCleaner\Storage\SqliteStore;
@@ -43,11 +45,18 @@ try {
         if (!is_int($input['id'] ?? null) || !is_string($input['choice'] ?? null) || !is_string($input['revision'] ?? null)) {
             respond(['error' => 'Invalid decision'], 400);
         }
+        $impact = null;
+        if (isset($input['impact']) || isset($input['context'])) {
+            if (!is_string($input['context'] ?? null) || !is_string($input['impact'] ?? null)) {
+                respond(['error' => 'Invalid review selection'], 400);
+            }
+            $impact = new ReviewImpact($input['context'], $input['impact']);
+        }
         if ($dry) {
-            $matched = (new DryReviews($db, $account))->decide($input['id'], $input['revision'], $input['choice']);
+            $matched = (new DryReviews($db, $account))->decide($input['id'], $input['revision'], $input['choice'], $impact);
             respond(['saved' => true, 'matched' => $matched]);
         }
-        $reviews->decide($input['id'], $input['choice'], $input['revision']);
+        $reviews->decide($input['id'], $input['choice'], $input['revision'], $impact);
         respond(['saved' => true]);
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
@@ -60,10 +69,10 @@ try {
             respond(['open' => $scan['total'] ?? 0]);
         }
         if (isset($_GET['id'])) {
-            if (!$scan || !empty($status['locked']) || ($_GET['revision'] ?? null) !== $scan['revision']) {
+            if (!$scan || !empty($status['locked'])) {
                 respond(['error' => 'Simulation changed or unavailable'], 409);
             }
-            respond($simulation->detail((int) $_GET['id'], $scan['revision']));
+            respond($simulation->detail((int) $_GET['id'], (string) ($_GET['revision'] ?? ''), $_GET['context'] ?? null));
         }
         $ready = $scan && $scan['rules_hash'] === $simulation->rulesHash() && empty($status['locked']);
         $revision = $ready ? $scan['revision'] : 'waiting-'.$account;
@@ -72,12 +81,13 @@ try {
         }
         respond($accounts->metadata() + [
             'dry' => true, 'ready' => $ready, 'revision' => $revision,
+            'context' => $ready ? $simulation->context($scan) : null,
             'groups' => $ready ? $simulation->groups($revision) : [],
             'writable' => $writable && $ready, 'quarantined' => $reviews->countOpen(),
             'locked' => !empty($status['locked']),
         ]);
     }
-    if (isset($_GET['revision'])) {
+    if (isset($_GET['revision']) || (isset($_GET['context']) && $_GET['context'] !== $reviews->context())) {
         respond(['error' => 'Account mode changed'], 409);
     }
     if (isset($_GET['count'])) {
@@ -95,13 +105,18 @@ try {
         $items[] = $row;
     }
     respond($accounts->metadata() + [
-        'items' => $items, 'revision' => $reviews->revision($rows),
+        'context' => $reviews->context(), 'items' => $items, 'revision' => $reviews->revision($rows),
         'queued' => count($reviews->pendingActions()), 'writable' => $writable,
     ]);
 } catch (OutOfBoundsException $e) {
     respond(['error' => 'Unknown account.'], 404);
+} catch (ImapFailure $e) {
+    respond(['error' => $e->getMessage()], 502);
+} catch (PDOException $e) {
+    $busy = in_array(($e->errorInfo[1] ?? 0) & 255, [5, 6], true);
+    respond(['error' => $busy ? 'SQLite is busy. Please retry.' : 'Review database unavailable.'], 503);
 } catch (LogicException $e) {
-    respond(['error' => $e->getMessage()], 409);
+    respond(['error' => $e->getMessage()], in_array($e->getCode(), [410, 412], true) ? $e->getCode() : 409);
 } catch (Throwable $e) {
     respond(['error' => 'Reviews unavailable'], 503);
 }

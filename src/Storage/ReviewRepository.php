@@ -4,6 +4,7 @@ namespace ImapCleaner\Storage;
 
 use ImapCleaner\Classification\Classifier;
 use ImapCleaner\Classification\Rule;
+use ImapCleaner\Classification\RuleMatcher;
 use ImapCleaner\Classification\Verdict;
 use ImapCleaner\Decision\Decision;
 use ImapCleaner\Mail\MailAddress;
@@ -81,10 +82,19 @@ final readonly class ReviewRepository
         return hash('sha256', serialize([$this->account, array_column($rows, 'deferred_at', 'id')]));
     }
 
-    public function decide(int $reviewId, string $choice, ?string $revision = null): void
+    public function context(): string
     {
-        $this->db->transaction(function () use ($reviewId, $choice, $revision) {
-            if ($revision !== null && $this->revision($this->pending()) !== $revision) {
+        $settings = $this->db->query('SELECT revision FROM account_settings WHERE account_id=?', [$this->account])->fetchColumn();
+        return 'review-'.hash('sha256', serialize([$this->account, $settings]));
+    }
+
+    public function decide(int $reviewId, string $choice, ?string $revision = null, ?ReviewImpact $impact = null): void
+    {
+        $this->db->transaction(function () use ($reviewId, $choice, $revision, $impact) {
+            if ($impact && $impact->context !== $this->context()) {
+                throw new LogicException('Account settings changed. Refresh the queue.');
+            }
+            if (!$impact && $revision !== null && $this->revision($this->pending()) !== $revision) {
                 throw new LogicException('Review queue changed');
             }
             $row = $this->db->query(
@@ -97,6 +107,7 @@ final readonly class ReviewRepository
             }
             $source = $revision === null ? 'CLI' : 'Web';
             if ($choice === 'later') {
+                $impact?->check([$reviewId]);
                 $this->log->write('review', $source.' · Deferred', $row['id']);
                 $this->db->query('UPDATE reviews SET deferred_at=? WHERE id=?', [(new \DateTimeImmutable())->format('Y-m-d H:i:s.u'), $reviewId]);
                 return;
@@ -109,11 +120,23 @@ final readonly class ReviewRepository
             if (!$decision) {
                 throw new LogicException('Invalid review choice');
             }
+            $affected = [$reviewId];
+            if ($impact && $decision->newRule) {
+                $matcher = new RuleMatcher();
+                $matcher->add($decision->newRule);
+                $affected = [];
+                foreach ($this->pending() as $candidate) {
+                    if ($candidate['sender'] && $matcher->match(new MailAddress($candidate['sender']))) {
+                        $affected[] = $candidate['id'];
+                    }
+                }
+            }
+            $impact?->check($affected);
             $this->close($reviewId, $choice, $source.' decision · '.$choice, $decision->verdict, $decision->newRule);
             if ($decision->newRule) {
                 $this->rules->learn($decision->newRule, $row['display_name'], $revision === null ? 'cli' : 'web');
                 $this->rules->hit($decision->newRule);
-                $this->applyRules();
+                $this->applyRules($impact ? array_fill_keys($affected, true) : null);
             }
         });
     }
@@ -129,10 +152,13 @@ final readonly class ReviewRepository
         }
     }
 
-    private function applyRules(): void
+    private function applyRules(?array $affected = null): void
     {
         $classifier = new Classifier($this->rules->all());
         foreach ($this->pending() as $row) {
+            if ($affected !== null && !isset($affected[$row['id']])) {
+                continue;
+            }
             if ($row['sender'] && ($rule = $classifier->match(new MailAddress($row['sender'])))) {
                 $this->rules->hit($rule);
                 $this->close($row['id'], $rule->verdict->value.':rule', 'Matched rule in quarantine', $rule->verdict, $rule);

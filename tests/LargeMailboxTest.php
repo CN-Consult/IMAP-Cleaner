@@ -76,6 +76,38 @@ final class LargeMailboxTest extends TestCase
         $this->candidates();
     }
 
+    public function testConcurrentDryReviews(): void
+    {
+        $reviews = new \ImapCleaner\Storage\DryReviews($this->db, 1);
+        $hash = $reviews->rulesHash();
+        $messages = [];
+        foreach ([1 => 'a@a.test', 2 => 'b@a.test', 3 => 'c@b.test', 4 => 'd@a.test'] as $uid => $sender) {
+            $messages[$uid] = new \ImapCleaner\Mail\Message(new MailAddress($sender), '', '', new DateTimeImmutable());
+        }
+        $this->cache->save(42, $messages);
+        $reviews->publish('abc', 42, $hash, [1, 2]);
+        $initial = $reviews->snapshot();
+        $reviews->publish('abc', 42, $hash, [2, 1]);
+        self::assertSame($initial, $reviews->snapshot());
+        $impact = new \ImapCleaner\Storage\ReviewImpact($reviews->context($initial), hash('sha256', '1,2'));
+        foreach ([[1, 2, 3, 4], [1, 4]] as $ids) {
+            $reviews->publish('abc', 42, $hash, $ids);
+            try {
+                $reviews->decide(1, $initial['revision'], 'gray:domain', $impact);
+                self::fail('Changed match set accepted');
+            } catch (LogicException $e) {
+                self::assertSame(412, $e->getCode());
+            }
+            self::assertSame($hash, $reviews->rulesHash());
+        }
+        $reviews->publish('abc', 42, $hash, [1, 2, 3]);
+        self::assertSame(2, $reviews->decide(1, $initial['revision'], 'gray:domain', $impact));
+        self::assertFalse($reviews->publish('abc', 42, $hash, [1, 2, 3]));
+        self::assertSame(1, $reviews->snapshot()['total']);
+        $other = new \ImapCleaner\Storage\ReviewImpact($reviews->context($initial), hash('sha256', '3'));
+        self::assertSame(1, $reviews->decide(3, $initial['revision'], 'white:sender', $other));
+    }
+
     public function testLargeDryRun(): void
     {
         $time = time();

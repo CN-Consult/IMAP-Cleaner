@@ -4,6 +4,7 @@ namespace ImapCleaner\Storage;
 
 use ImapCleaner\Classification\RuleMatcher;
 use ImapCleaner\Decision\Decision;
+use ImapCleaner\Imap\ImapFailure;
 use ImapCleaner\Imap\ImapServer;
 use ImapCleaner\Mail\HeaderParser;
 use ImapCleaner\Mail\MailAddress;
@@ -17,7 +18,7 @@ final readonly class DryReviews
     private const ROWS = ' FROM dry_reviews d JOIN account_settings a ON a.account_id=d.account_id
         JOIN json_each(d.uids) u CROSS JOIN scan_cache c ON c.account_id=d.account_id AND c.folder=a.mailbox
         AND c.validity=d.validity AND c.uid=u.value
-        WHERE d.account_id=? AND d.revision=? AND a.revision=d.settings_revision AND a.mode=\'dry\'';
+        WHERE d.account_id=? AND a.revision=d.settings_revision AND a.mode=\'dry\'';
 
     public function __construct(private SqliteStore $db, private int $account)
     {
@@ -49,6 +50,8 @@ final readonly class DryReviews
 
     private function store(string $settings, int $validity, string $hash, array $uids): void
     {
+        // IMAP search results and local rule decisions may enumerate the same set differently.
+        rsort($uids, SORT_NUMERIC);
         $ids = json_encode($uids, JSON_THROW_ON_ERROR);
         $revision = 'dry-'.hash('sha256', serialize([$this->account, $settings, $validity, $hash, $ids]));
         $this->db->query(
@@ -75,7 +78,7 @@ final readonly class DryReviews
     {
         $rows = $this->db->query(
             'SELECT c.sender, json_group_array(c.uid) AS ids'.self::ROWS.'
-             GROUP BY c.sender ORDER BY max(c.uid) DESC',
+             AND d.revision=? GROUP BY c.sender ORDER BY max(c.uid) DESC',
             [$this->account, $revision]
         );
         $groups = [];
@@ -85,21 +88,32 @@ final readonly class DryReviews
         return $groups;
     }
 
-    private function message(int $uid, string $revision): array
+    public function context(array $scan): string
+    {
+        return 'dry-'.hash('sha256', serialize([$this->account, $scan['settings_revision'], $scan['validity']]));
+    }
+
+    private function message(int $uid, string $revision, ?string $context): array
     {
         $row = $this->db->query(
-            'SELECT d.settings_revision,d.validity,d.rules_hash,c.sender'.self::ROWS.' AND c.uid=?',
-            [$this->account, $revision, $uid]
+            'SELECT d.revision,d.settings_revision,d.validity,d.rules_hash,c.sender'.self::ROWS.' AND c.uid=?',
+            [$this->account, $uid]
         )->fetch();
-        if (!$row || $row['rules_hash'] !== $this->rulesHash()) {
+        if (!$row) {
+            throw new LogicException('This message is no longer in the simulation.');
+        }
+        if ($context !== null ? $this->context($row) !== $context : $row['revision'] !== $revision) {
+            throw new LogicException('Mailbox or simulation changed. Refresh the queue.');
+        }
+        if ($row['rules_hash'] !== $this->rulesHash()) {
             throw new LogicException('Simulation changed. Refresh after the next scan.');
         }
         return $row;
     }
 
-    public function detail(int $uid, string $revision): array
+    public function detail(int $uid, string $revision, ?string $context = null): array
     {
-        $row = $this->message($uid, $revision);
+        $row = $this->message($uid, $revision, $context);
         [$config, , $dry] = (new AccountSettings($this->db))->configuration($this->account, $row['settings_revision']);
         if (!$dry) {
             throw new LogicException('Account mode changed.');
@@ -107,13 +121,18 @@ final readonly class DryReviews
         $server = new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password);
         $client = $server->open($config->mailbox, true);
         try {
-            if ($client->uidValidity !== $row['validity'] || !$client->isUnread($uid)) {
-                throw new LogicException('Message is no longer available.');
+            $available = $client->uidValidity === $row['validity'] && $client->isUnread($uid);
+            if ($available) {
+                $header = $client->readHeader($uid);
+                $part = $client->readPreview($uid);
             }
-            $header = $client->readHeader($uid);
-            $part = $client->readPreview($uid);
+        } catch (\Throwable $e) {
+            throw ImapFailure::diagnose($e->getMessage(), 'preview');
         } finally {
             $client->disconnect();
+        }
+        if (!$available) {
+            throw new LogicException('Message was read, moved or removed. The next scan will update the queue.', 410);
         }
         try {
             $mail = (new HeaderParser())->parse($header);
@@ -130,27 +149,27 @@ final readonly class DryReviews
         ];
     }
 
-    public function decide(int $uid, string $revision, string $choice): int
+    public function decide(int $uid, string $revision, string $choice, ?ReviewImpact $impact = null): int
     {
-        return $this->db->transaction(function () use ($uid, $revision, $choice) {
-            $row = $this->message($uid, $revision);
+        return $this->db->transaction(function () use ($uid, $revision, $choice, $impact) {
+            $row = $this->message($uid, $revision, $impact?->context);
             $options = $row['sender'] ? Decision::options(new MailAddress($row['sender'])) : [];
             $rule = $options[$choice]->newRule ?? throw new LogicException('Choose a permanent rule.');
             $matcher = new RuleMatcher();
             $matcher->add($rule);
             $remaining = [];
-            $matched = 0;
-            foreach ($this->groups($revision) as [$sender, $ids]) {
+            $matched = [];
+            foreach ($this->groups($row['revision']) as [$sender, $ids]) {
                 if ($sender && $matcher->match(new MailAddress($sender))) {
-                    $matched += count($ids);
+                    array_push($matched, ...$ids);
                 } else {
                     array_push($remaining, ...$ids);
                 }
             }
-            rsort($remaining, SORT_NUMERIC);
+            $impact?->check($matched);
             (new SqliteRuleRepository($this->db, $this->account))->learn($rule, '', 'web');
             $this->store($row['settings_revision'], $row['validity'], $this->rulesHash(), $remaining);
-            return $matched;
+            return count($matched);
         });
     }
 }

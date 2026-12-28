@@ -5,7 +5,7 @@ $(function () {
     const api = 'backend/reviews/';
     const csrf = document.querySelector('[name="csrf-token"]').content;
     let queue, groups, current, scope, verdict, busy = false, generation = 0;
-    let manualChoice = false;
+    let polling = false, loadVersion = 0, preview;
     const pageSize = 100;
     const filter = byId('filter');
     const sort = byId('sort');
@@ -25,7 +25,10 @@ $(function () {
             body: JSON.stringify(data)
         } : {});
         if (response.status === 401) location.reload();
-        if (!response.ok) throw new Error(String(response.status));
+        if (!response.ok) {
+            const body = await response.json().catch(() => null);
+            throw Object.assign(new Error(body?.error || 'Review request failed (HTTP ' + response.status + ').'), {status: response.status});
+        }
         return response.json();
     }
 
@@ -40,7 +43,7 @@ $(function () {
         return !domainFilter || row.domain === domainFilter || row.domain?.endsWith('.' + domainFilter);
     }
 
-    function renderGroups(preferredId) {
+    function renderGroups(preferredId, restore, retry = true) {
         clearTimeout(filterTimer);
         domainFilter = filter.value.trim().toLowerCase().replace(/^(@|\*\.)/, '').replace(/\.$/, '');
         byId('clear').disabled = !filter.value;
@@ -66,10 +69,9 @@ $(function () {
         const index = selected ? groupKeys.indexOf(groupKey(selected)) : 0;
         showPage(Math.floor(index / pageSize) * pageSize);
         if (visible) {
-            void select(selected || groups.get(groupKeys[0])[0]);
+            void select(selected || groups.get(groupKeys[0])[0], selected ? restore : null, retry);
         } else {
             ++generation;
-            manualChoice = false;
             current = scope = verdict = null;
         }
     }
@@ -119,14 +121,14 @@ $(function () {
         byId('save').disabled = !verdict || busy || !queue.writable;
     }
 
-    function populateScopes(wildcards, broad = []) {
+    function populateScopes(wildcards, broad = [], restore) {
         const options = [
             ['sender', 'Sender', current.sender, row => row.sender === current.sender],
             ['domain', 'Exact domain', current.domain, row => row.domain === current.domain],
             ...wildcards.map(pattern => [pattern, 'Wildcard', pattern, row => row.domain?.endsWith(pattern.slice(1))])
         ];
         byId('scopes').replaceChildren();
-        let senderRadio, best;
+        let senderRadio, best, previous;
         for (const [key, title, value, matches] of options) {
             const matched = queue.items.filter(matches);
             const count = matched.length;
@@ -155,21 +157,25 @@ $(function () {
             wrapper.append(radio, text, address, total);
             byId('scopes').append(wrapper);
             if (key === 'sender') senderRadio = radio;
+            if (key === restore?.key) previous = radio;
             if (key.startsWith('*.') && (!best || count > best.count ||
                 (count === best.count && key.length > best.key.length))) {
                 best = {radio, key, count};
             }
         }
-        const preferred = best?.radio ?? senderRadio;
+        const preferred = previous ?? best?.radio ?? senderRadio;
         preferred.checked = true;
         preferred.onchange();
-        byId('scopes').onchange = () => { manualChoice = true; };
+        if (previous) {
+            verdict = restore.verdict;
+            updateImpact();
+        }
     }
 
-    async function select(row) {
+    async function select(row, restore, retry = true) {
         const version = ++generation;
         current = row;
-        manualChoice = false;
+        preview = null;
         verdict = scope = null;
         byId('rules').hidden = true;
         byId('save').disabled = true;
@@ -199,8 +205,12 @@ $(function () {
         byId('text').textContent = 'Loading preview…';
         all('[data-choice]').forEach(button => button.disabled = queue.dry || !queue.writable);
         try {
-            const detail = await request(api + '?id=' + row.id + (queue.dry ? '&revision=' + queue.revision : ''));
+            const params = new URLSearchParams({id: row.id});
+            if (queue.dry) params.set('revision', queue.revision);
+            if (queue.context) params.set('context', queue.context);
+            const detail = restore?.preview ?? await request(api + '?' + params);
             if (version !== generation) return;
+            preview = detail;
             if (queue.dry) {
                 byId('subject').textContent = detail.subject || '(No subject)';
                 byId('date').textContent = detail.received_at ? new Date(detail.received_at).toLocaleString() : '';
@@ -208,13 +218,16 @@ $(function () {
             }
             byId('text').textContent = detail.preview || 'No text preview available.';
             if (row.sender && queue.writable) {
-                populateScopes(detail.wildcards, detail.broad);
+                populateScopes(detail.wildcards, detail.broad, restore);
                 byId('rules').hidden = false;
             }
-        } catch {
-            if (version === generation) {
-                byId('text').textContent = 'Preview unavailable. Refresh the queue.';
-                all('[data-choice]').forEach(button => button.disabled = true);
+        } catch (error) {
+            if (version !== generation) return;
+            byId('text').textContent = error.message;
+            all('[data-choice]').forEach(button => button.disabled = true);
+            if (retry && error.status === 409 && !busy) {
+                await load(row.id, false, queue.account, restore, false);
+                if (current?.id !== row.id) feedback(error.message, true);
             }
         }
     }
@@ -230,13 +243,22 @@ $(function () {
         }
     }
 
-    async function load(preferred = current?.id, silent = false, account = queue?.account) {
-        if (busy) return;
-        busy = true;
+    function selection(keepPreview = false) {
+        return scope && {
+            key: scope.key, verdict, sender: current.sender, context: queue.context,
+            preview: keepPreview ? preview : null
+        };
+    }
+
+    async function load(preferred = current?.id, silent = false, account = queue?.account, restore, retry = true) {
+        if (busy || (silent && polling)) return;
+        const version = ++loadVersion;
+        if (silent) polling = true;
+        else busy = true;
         try {
             const known = silent && queue?.dry && queue.account === account ? '?known=' + queue.revision : '';
             const result = await request(api + known, null, account);
-            if (result.unchanged) return;
+            if (version !== loadVersion || result.unchanged) return;
             if (result.dry) {
                 result.items = [];
                 for (const [sender, ids] of result.groups) {
@@ -248,11 +270,21 @@ $(function () {
             }
             $('.rq-count').text(result.items.length);
             if (!pageOpen()) return;
-            if (silent && queue && result.revision === queue.revision && result.writable === queue.writable) return;
-            if (silent && queue && manualChoice && result.dry === queue.dry) {
-                feedback('The queue has changed. Refresh before applying your rule.', true);
-                byId('save').disabled = true;
-                return;
+            if (silent && queue && result.revision === queue.revision && result.context === queue.context && result.writable === queue.writable) return;
+            if (silent) {
+                preferred = current?.id;
+                restore = selection(true);
+                if (restore && result.context === queue.context) {
+                    const before = new Set(queue.items.filter(scope.matches).map(row => row.id));
+                    const after = result.items.filter(scope.matches);
+                    if (before.size !== after.length || after.some(row => !before.has(row.id))) {
+                        feedback('Matches changed. Check the updated selection before saving.', true);
+                    }
+                }
+            }
+            if (restore && (restore.context !== result.context || !result.items.some(row => row.id === preferred && row.sender === restore.sender))) {
+                restore = null;
+                feedback('The selected message is no longer available. Check the new selection.', true);
             }
             showAccount(byId('account'), byId('worker'), result);
             byId('stats').textContent = result.dry ? result.items.length.toLocaleString() + ' simulated · ' + result.quarantined + ' in quarantine'
@@ -275,12 +307,14 @@ $(function () {
             queue = result;
             byId('grid').hidden = !queue.items.length;
             byId('empty').hidden = !!queue.items.length;
-            renderGroups(preferred);
-        } catch {
+            renderGroups(preferred, restore, retry);
+        } catch (error) {
+            if (version !== loadVersion) return;
             if (queue) showAccount(byId('account'), byId('worker'), queue);
-            feedback('Cannot load reviews. Refresh to try again.', true);
+            feedback('Cannot load reviews. ' + error.message, true);
         } finally {
-            busy = false;
+            if (silent) polling = false;
+            else busy = false;
         }
     }
 
@@ -293,31 +327,50 @@ $(function () {
         }
     }
 
+    // Use the entire queue, including IDs hidden by the domain filter or pagination.
+    async function decisionPayload(choice) {
+        const payload = {id: current.id, choice, revision: queue.revision};
+        // Older clients and insecure HTTP retain the stricter whole-queue check.
+        if (queue.context && window.crypto?.subtle) {
+            const ids = choice.endsWith(':once') || choice === 'later'
+                ? [current.id] : queue.items.filter(scope.matches).map(row => row.id);
+            const bytes = new TextEncoder().encode(ids.sort((a, b) => a - b).join(','));
+            const digest = await crypto.subtle.digest('SHA-256', bytes);
+            payload.impact = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+            payload.context = queue.context;
+        }
+        return payload;
+    }
+
     async function decide(choice) {
         if (busy || !current || !queue.writable) return;
         busy = true;
+        ++loadVersion;
         byId('grid').inert = true;
         const next = queue.dry ? nextUnmatched() : queue.items.find(row => row.id !== current.id && groupKey(row) === groupKey(current));
         const count = choice.endsWith(':once') || choice === 'later' ? 1 : scope.count;
+        let preferred = current.id;
+        let restore = selection();
         try {
-            const saved = await request(api, {id: current.id, choice, revision: queue.revision});
+            const saved = await request(api, await decisionPayload(choice));
+            preferred = choice === 'later' ? null : next?.id ?? null;
+            restore = null;
             feedback(queue.dry ? 'Rule saved. ' + plural(saved.matched) + ' matched in the simulation. No mail moved.'
                 : choice === 'later' ? 'Deferred. This message stays in the queue.'
                 : 'Saved. ' + plural(count) + ' queued for the worker.');
         } catch (error) {
-            feedback(error.message === '409' ? 'Queue changed. Your decision was not applied. Check the updated messages.'
-                : 'Could not confirm the decision. Check the queue before retrying.', true);
+            feedback(error.status === 412 ? 'Not saved. ' + error.message
+                : 'Could not confirm the decision. ' + error.message, true);
         } finally {
             busy = false;
-            if (pageOpen()) window.scrollTo({top: 0, behavior: 'instant'});
-            await load(choice === 'later' ? null : next?.id ?? null);
+            if (!restore && pageOpen()) window.scrollTo({top: 0, behavior: 'instant'});
+            await load(preferred, false, queue.account, restore);
             byId('grid').inert = false;
         }
     }
 
     all('[data-choice]').forEach(button => button.onclick = () => decide(button.dataset.choice));
     all('[data-verdict]').forEach(button => button.onclick = () => {
-        manualChoice = true;
         verdict = button.dataset.verdict;
         updateImpact();
     });
@@ -362,7 +415,7 @@ $(function () {
         byId('grid').inert = false;
         showAccount(byId('account'), byId('worker'), queue);
     };
-    byId('refresh').onclick = () => { feedback(''); load(); };
+    byId('refresh').onclick = () => { feedback(''); load(current?.id, false, queue?.account, selection()); };
     $('#reviewNav').on('click', (event, target) => {
         if (window.innerWidth < 992) $('body').removeClass('sidebar-open').addClass('sidebar-closed sidebar-collapse');
         target ??= dashboardTarget;

@@ -604,6 +604,23 @@ final class CleanerTest extends TestCase
                 $this->fetch($reviews, $cookie, ['choice' => $choice] + $payload, $matches[1], 409);
             }
             $this->fetch($url.'backend/reviews/?account=2', $cookie, $payload, $matches[1], 409);
+            $urlPreview = $reviews.'&id='.$uid.'&revision=old&context=';
+            $this->fetch($urlPreview.'different', $cookie, expected: 409);
+            $fresh = json_decode($this->fetch($urlPreview.$queue['context'], $cookie), true);
+            self::assertSame($preview, $fresh);
+            $matchedIds = [];
+            foreach ($queue['groups'] as [$sender, $ids]) {
+                if (str_ends_with($sender, '.example.test')) {
+                    array_push($matchedIds, ...$ids);
+                }
+            }
+            sort($matchedIds, SORT_NUMERIC);
+            $payload['context'] = $queue['context'];
+            $payload['revision'] = 'old';
+            $payload['impact'] = hash('sha256', implode(',', $matchedIds));
+            $this->fetch($reviews, $cookie, ['impact' => hash('sha256', '99,100,101')] + $payload, $matches[1], 412);
+            $this->fetch($reviews, $cookie, ['context' => 'different'] + $payload, $matches[1], 409);
+            self::assertSame(4, json_decode($this->fetch($reviews.'&count=1', $cookie), true)['open']);
             $result = json_decode($this->fetch($reviews, $cookie, $payload, $matches[1]), true);
             self::assertSame(3, $result['matched']);
             $this->fetch($reviews, $cookie, $payload, $matches[1], 409);
@@ -750,7 +767,13 @@ final class CleanerTest extends TestCase
             $this->fetch($api, $cookie, $payload, $token, 409);
             $updated = json_decode($this->fetch($api, $cookie), true);
             self::assertSame($id, $updated['items'][1]['id']);
-            $payload['revision'] = $updated['revision'];
+            $payload['context'] = $updated['context'];
+            $payload['impact'] = hash('sha256', (string) $id);
+            $this->fetch($api, $cookie, $payload, $token, 412);
+            self::assertSame(0, $db->query('SELECT COUNT(*) FROM actions')->fetchColumn());
+            $ids = array_column($updated['items'], 'id');
+            sort($ids, SORT_NUMERIC);
+            $payload['impact'] = hash('sha256', implode(',', $ids));
             $this->fetch($api, $cookie, $payload, $token);
             $this->fetch($api, $cookie, $payload, $token, 409);
             $result = json_decode($this->fetch($api, $cookie), true);

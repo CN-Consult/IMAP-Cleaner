@@ -31,6 +31,7 @@ final class ImapFailure extends RuntimeException
                 => 'IMAP TLS handshake failed. Check the TLS port and server settings',
             $connection => 'IMAP connection failed. Check the server, TLS port and network access',
             $stage === 'login' => 'IMAP login failed. Check credentials and supported authentication methods',
+            $stage === 'preview' => 'IMAP could not read this message. Try opening the preview again',
             $stage === 'folders' => 'IMAP folder listing failed. Check mailbox permissions',
             $stage === 'select' => 'IMAP folder could not be opened. Check the selected folder and permissions',
             $stage === 'capability' => 'IMAP server capabilities could not be read',

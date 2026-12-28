@@ -373,9 +373,21 @@ block-only, cover subdomains and exclude the base domain. Text previews
 are never rendered as HTML. No remote content from email is loaded.
 
 Decisions are saved immediately in SQLite. The worker performs the IMAP
-move on a subsequent scan. The queue refreshes every 15 seconds. If another
-client or the worker changes the queue before submission, the server rejects
-the stale choice. Check the refreshed list and choose again.
+move on a subsequent scan. The queue refreshes every 15 seconds.
+
+### Concurrent reviews
+
+Over HTTPS or localhost, changes to unrelated messages do not invalidate
+a decision. The server checks the account, selected message and exact set
+of matching IDs against the current queue inside the write transaction.
+Dry runs use the latest completed simulation. If the set changes, even at
+the same count, the rule is not saved. Check the refreshed selection and
+confirm again. A failed submission is never automatically repeated.
+Browsers without Web Crypto retain the stricter whole-queue check.
+
+Dry-run previews check the mailbox identity and unread status over IMAP.
+A stale selection triggers one refresh. IMAP failures, unavailable mail
+and a busy SQLite database have separate messages.
 
 ## Background reviews
 
