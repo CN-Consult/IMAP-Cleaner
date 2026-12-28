@@ -598,6 +598,23 @@ final class CleanerTest extends TestCase
             $preview = json_decode($this->fetch($reviews.'&id='.$uid.'&revision='.$queue['revision'], $cookie), true);
             self::assertSame('Unknown', $preview['subject']);
             self::assertSame('Synthetic test message.', $preview['preview']);
+            self::assertSame([], $queue['triage']);
+            $triage = ['action' => 'triage', 'context' => $queue['context'], 'id' => $uid, 'version' => 0,
+                'state' => 'in-triage', 'reason' => 'Check sender'];
+            $this->fetch($reviews, $cookie, $triage, '', 403);
+            $this->fetch($reviews, $cookie, ['state' => 'invalid'] + $triage, $matches[1], 422);
+            $this->fetch($reviews, $cookie, ['reason' => str_repeat('ä', 501)] + $triage, $matches[1], 422);
+            $this->fetch($url.'backend/reviews/?account=2', $cookie, $triage, $matches[1], 409);
+            $this->fetch($reviews, $cookie, $triage, $matches[1]);
+            $this->fetch($reviews, $cookie, $triage, $matches[1], 409);
+            $changed = json_decode($this->fetch($reviews.'&known='.$queue['revision'].'&triage=0', $cookie), true);
+            self::assertSame('in-triage', $changed['triage'][$uid]['state']);
+            self::assertSame('Web', $changed['triage'][$uid]['actor']);
+            self::assertSame('Check sender', $changed['triage'][$uid]['reason']);
+            self::assertNotEmpty($changed['triage'][$uid]['updated_at']);
+            $dashboard = json_decode($this->fetch($url.'backend/activity/?account=1', $cookie), true);
+            self::assertSame(['needs-triage' => 3, 'in-triage' => 1, 'needs-manual-triage' => 0], $dashboard['triage']);
+            self::assertSame(0, $db->query('SELECT COUNT(*) FROM rules WHERE account_id=1')->fetchColumn());
             $payload = ['revision' => $queue['revision'], 'id' => $uid, 'choice' => 'black:*.example.test'];
             $this->fetch($reviews, $cookie, $payload, '', 403);
             foreach (['allow:once', 'spam:once', 'later', 'black:*.other.test'] as $choice) {
@@ -625,6 +642,11 @@ final class CleanerTest extends TestCase
             self::assertSame(3, $result['matched']);
             $this->fetch($reviews, $cookie, $payload, $matches[1], 409);
             self::assertSame(1, json_decode($this->fetch($reviews.'&count=1', $cookie), true)['open']);
+            $single = json_decode($this->fetch($reviews, $cookie), true);
+            self::assertSame([], $single['triage']);
+            $triage['id'] = $single['groups'][0][1][0];
+            $triage['state'] = 'needs-manual-triage';
+            $this->fetch($reviews, $cookie, $triage, $matches[1]);
             $imap = TestMailbox::connect();
             self::assertCount(4, imap_search($imap, 'UNSEEN'));
             imap_close($imap);
@@ -659,6 +681,14 @@ final class CleanerTest extends TestCase
             self::assertNull($db->query('SELECT secret FROM account_settings WHERE account_id=2')->fetchColumn());
             $remaining = json_decode($this->fetch($reviews, $cookie), true);
             $last = $remaining['groups'][0][1][0];
+            self::assertSame('needs-manual-triage', $remaining['triage'][$last]['state']);
+            $triage['version'] = $remaining['triage'][$last]['version'];
+            $triage['state'] = 'needs-triage';
+            $triage['reason'] = '';
+            $this->fetch($reviews, $cookie, $triage, $matches[1]);
+            $reset = json_decode($this->fetch($reviews, $cookie), true);
+            self::assertSame('needs-triage', $reset['triage'][$last]['state']);
+            self::assertSame('', $reset['triage'][$last]['reason']);
             $post(['action' => 'mode', 'mode' => 'paused'] + $get()['items'][0]);
             $this->fetch($reviews.'&id='.$last.'&revision='.$remaining['revision'], $cookie, null, '', 409);
             $this->fetch($reviews, $cookie, [
@@ -757,6 +787,12 @@ final class CleanerTest extends TestCase
             self::assertSame(['*.co.uk'], $detail['broad']);
             $db = SqliteStore::read($this->path);
             self::assertSame(2, $db->query('SELECT COUNT(received_at) FROM reviews')->fetchColumn());
+            $triage = ['action' => 'triage', 'context' => $queue['context'], 'id' => $id,
+                'version' => 0, 'state' => 'needs-manual-triage', 'reason' => 'Check this message'];
+            $this->fetch($api, $cookie, $triage, $token);
+            $counts = json_decode($this->fetch($url.'backend/activity/', $cookie), true)['triage'];
+            self::assertSame(['needs-triage' => 1, 'in-triage' => 0, 'needs-manual-triage' => 1], $counts);
+            self::assertSame(0, $db->query('SELECT COUNT(*) FROM actions')->fetchColumn());
             $imap = TestMailbox::connect('Review');
             self::assertSame([1, 2], imap_search($imap, 'UNSEEN'));
             imap_close($imap);
@@ -777,6 +813,9 @@ final class CleanerTest extends TestCase
             $this->fetch($api, $cookie, $payload, $token);
             $this->fetch($api, $cookie, $payload, $token, 409);
             $result = json_decode($this->fetch($api, $cookie), true);
+            self::assertSame([], $result['triage']);
+            $this->fetch($api, $cookie, $triage, $token, 409);
+            self::assertSame(0, $db->query('SELECT COUNT(*) FROM review_triage')->fetchColumn());
             self::assertSame([], $result['items']);
             self::assertSame(2, $result['queued']);
             self::assertSame(0, $db->query('SELECT COUNT(preview) FROM reviews')->fetchColumn());

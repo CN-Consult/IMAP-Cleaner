@@ -103,6 +103,9 @@ $(function () {
             el('ops-pending').previousElementSibling.textContent = simulated == null ? 'Open reviews' : 'Simulated reviews';
             el('ops-pending').textContent = (simulated ?? result.pending).toLocaleString();
             el('ops-queued').textContent = simulated == null ? result.queued + ' pending moves' : result.pending + ' in quarantine';
+            const triage = result.triage;
+            el('ops-triage').textContent = triage['needs-triage'].toLocaleString() + ' need triage · ' +
+                triage['in-triage'].toLocaleString() + ' in triage · ' + triage['needs-manual-triage'].toLocaleString() + ' manual';
             for (const option of el('ops-period').options) option.disabled = Number(option.value) > result.retention;
             if (el('ops-period').selectedOptions[0].disabled) {
                 el('ops-period').value = '1';

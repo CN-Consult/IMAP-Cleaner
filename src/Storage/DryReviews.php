@@ -93,10 +93,15 @@ final readonly class DryReviews
         return 'dry-'.hash('sha256', serialize([$this->account, $scan['settings_revision'], $scan['validity']]));
     }
 
+    public function currentMessage(int $uid, string $context): array
+    {
+        return $this->message($uid, '', $context);
+    }
+
     private function message(int $uid, string $revision, ?string $context): array
     {
         $row = $this->db->query(
-            'SELECT d.revision,d.settings_revision,d.validity,d.rules_hash,c.sender'.self::ROWS.' AND c.uid=?',
+            'SELECT d.revision,d.settings_revision,d.validity,d.rules_hash,c.sender,a.mailbox'.self::ROWS.' AND c.uid=?',
             [$this->account, $uid]
         )->fetch();
         if (!$row) {

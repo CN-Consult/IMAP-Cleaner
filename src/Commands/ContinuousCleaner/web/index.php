@@ -251,6 +251,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                     <span class="info-box-text">Open reviews</span>
                     <span id="ops-pending" class="info-box-number">—</span>
                     <small id="ops-queued"></small>
+                    <small id="ops-triage"></small>
                 </div>
             </div>
             <div class="info-box">

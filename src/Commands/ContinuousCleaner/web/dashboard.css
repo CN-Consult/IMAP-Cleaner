@@ -125,7 +125,7 @@
 .rq-switch button { background: transparent; border: 0; min-height: 35px; }
 .rq-switch button[aria-pressed=true] { background: white; color: #0566c3; box-shadow: 0 1px 3px #1e34512b; }
 #rq-mobile { display: none; }
-#rq-groups { position: relative; overflow-y: auto; max-height: max(14rem, 68vh - 6rem); }
+#rq-groups { position: relative; overflow-y: auto; max-height: max(14rem, 68vh - 8.5rem); }
 #rq-groups button {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -171,6 +171,15 @@
 .rq-message h2, #rq-empty h2 { font-size: 1.35rem; font-weight: 600; margin: 1.15rem 0 .8rem; }
 .rq-preview { background: #f5f7fa; border-radius: .45rem; padding: 1rem; line-height: 1.5; font-size: .95rem; }
 .rq-label { font-weight: 600; color: #526379; font-size: .8rem; margin-bottom: .45rem; }
+#rq-rules[inert], #rq-once[inert] { opacity: .5; }
+.rq-triage { margin-top: .65rem; }
+#rq-state { padding: .38rem .55rem; font-size: .81rem; }
+#rq-state[data-state="needs-triage"] { background: #edf1f6; color: #435368; }
+#rq-state[data-state="in-triage"] { background: #e6f2ff; color: #07599d; }
+#rq-state[data-state="needs-manual-triage"] { background: #fff1cc; color: #774600; }
+#rq-note { white-space: pre-wrap; font-size: .9rem; }
+#rq-note:not(:empty) { margin-top: .4rem; }
+#rq-editor label { font-size: .85rem; margin: .55rem 0 .25rem; }
 .rq-once { margin: 1rem 0 .4rem; }
 .rq-once i, .rq-verdicts i { margin-right: .25rem; }
 #rq-rules { margin-top: 1.25rem; border-top: 1px solid #e3e7ed; padding-top: 1.15rem; }

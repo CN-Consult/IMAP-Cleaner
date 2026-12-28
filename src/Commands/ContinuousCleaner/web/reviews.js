@@ -9,6 +9,10 @@ $(function () {
     const pageSize = 100;
     const filter = byId('filter');
     const sort = byId('sort');
+    const stateFilter = byId('state-filter');
+    const editor = byId('editor');
+    const states = new Map(Array.from(stateFilter.options, option => [option.value, option.text]));
+    const triage = row => queue.triage?.[row.id] ?? {state: 'needs-triage', version: 0, reason: ''};
     sort.value = localStorage.getItem('reviewSort') || 'queue';
     let domainFilter = '', filterTimer;
     let groupKeys = [], offset = 0;
@@ -40,7 +44,8 @@ $(function () {
     }
 
     function inFilter(row) {
-        return !domainFilter || row.domain === domainFilter || row.domain?.endsWith('.' + domainFilter);
+        return (!stateFilter.value || triage(row).state === stateFilter.value)
+            && (!domainFilter || row.domain === domainFilter || row.domain?.endsWith('.' + domainFilter));
     }
 
     function renderGroups(preferredId, restore, retry = true) {
@@ -63,8 +68,8 @@ $(function () {
             const direction = sort.value === 'most' ? -1 : 1;
             groupKeys.sort((a, b) => direction * (groups.get(a).length - groups.get(b).length));
         }
-        byId('found').hidden = !domainFilter;
-        byId('found').textContent = visible ? plural(visible) + ' · including subdomains' : 'No matching messages';
+        byId('found').hidden = !domainFilter && !stateFilter.value;
+        byId('found').textContent = visible ? plural(visible) + (domainFilter ? ' · including subdomains' : '') : 'No matching messages';
         byId('mobile').hidden = byId('message').hidden = !visible;
         const index = selected ? groupKeys.indexOf(groupKey(selected)) : 0;
         showPage(Math.floor(index / pageSize) * pageSize);
@@ -72,6 +77,7 @@ $(function () {
             void select(selected || groups.get(groupKeys[0])[0], selected ? restore : null, retry);
         } else {
             ++generation;
+            editor.hidden = true;
             current = scope = verdict = null;
         }
     }
@@ -116,7 +122,7 @@ $(function () {
             : 'Choose how to handle ' + plural(scope.count) + ' and future matches.';
         if (queue.dry) byId('impact').textContent = (verb ? verb + ' · ' : '') +
             plural(scope.count) + ' in this simulation. No messages will move.';
-        if (scope.outside) byId('impact').textContent += ' Includes ' + plural(scope.outside) + ' outside the domain filter.';
+        if (scope.outside) byId('impact').textContent += ' Includes ' + plural(scope.outside) + ' outside the current filters.';
         if (scope.broad) byId('impact').textContent += ' Warning: this public suffix includes unrelated organizations.';
         byId('save').disabled = !verdict || busy || !queue.writable;
     }
@@ -132,7 +138,7 @@ $(function () {
         for (const [key, title, value, matches] of options) {
             const matched = queue.items.filter(matches);
             const count = matched.length;
-            const outside = domainFilter ? count - matched.filter(inFilter).length : 0;
+            const outside = domainFilter || stateFilter.value ? count - matched.filter(inFilter).length : 0;
             const wrapper = document.createElement('label');
             const radio = document.createElement('input');
             radio.type = 'radio';
@@ -172,9 +178,60 @@ $(function () {
         }
     }
 
+    function showTriage(row) {
+        const entry = triage(row);
+        editor.hidden = true;
+        byId('rules').inert = byId('once').inert = false;
+        byId('edit').hidden = !queue.writable;
+        byId('edit').setAttribute('aria-expanded', 'false');
+        byId('state').dataset.state = entry.state;
+        byId('state').textContent = states.get(entry.state);
+        byId('edited').textContent = entry.actor ? entry.actor + ' · ' + new Date(entry.updated_at).toLocaleString() : '';
+        byId('note').textContent = entry.reason;
+    }
+
+    byId('edit').onclick = () => {
+        if (!editor.hidden) return showTriage(current);
+        const entry = triage(current);
+        byId('state-input').value = entry.state;
+        byId('reason').value = entry.reason;
+        editor.hidden = false;
+        byId('rules').inert = byId('once').inert = true;
+        byId('edit').setAttribute('aria-expanded', 'true');
+        byId('state-input').focus();
+    };
+    byId('cancel').onclick = () => showTriage(current);
+    editor.onsubmit = async event => {
+        event.preventDefault();
+        if (busy || !current || !queue.writable || editor.hidden) return;
+        ++loadVersion;
+        busy = true;
+        byId('grid').inert = true;
+        const state = byId('state-input').value;
+        const leave = stateFilter.value && stateFilter.value !== state;
+        const preferred = leave ? nextVisible(row => row.id !== current.id)?.id ?? null : current.id;
+        try {
+            await request(api, {
+                action: 'triage', id: current.id, context: queue.context, version: triage(current).version,
+                state, reason: byId('reason').value
+            });
+            feedback('Status saved for this message. No mail moved.');
+            showTriage(current);
+            busy = false;
+            await load(preferred, false, queue.account, leave ? null : selection(true));
+        } catch (error) {
+            feedback(error.message, true);
+        } finally {
+            busy = false;
+            byId('grid').inert = false;
+            if (scope) updateImpact();
+        }
+    };
+
     async function select(row, restore, retry = true) {
         const version = ++generation;
         current = row;
+        showTriage(row);
         preview = null;
         verdict = scope = null;
         byId('rules').hidden = true;
@@ -251,14 +308,14 @@ $(function () {
     }
 
     async function load(preferred = current?.id, silent = false, account = queue?.account, restore, retry = true) {
-        if (busy || (silent && polling)) return;
+        if (busy || (silent && (polling || !editor.hidden))) return;
         const version = ++loadVersion;
         if (silent) polling = true;
         else busy = true;
         try {
-            const known = silent && queue?.dry && queue.account === account ? '?known=' + queue.revision : '';
+            const known = silent && queue?.dry && queue.account === account ? '?known=' + queue.revision + '&triage=' + queue.triageVersion : '';
             const result = await request(api + known, null, account);
-            if (version !== loadVersion || result.unchanged) return;
+            if (version !== loadVersion || result.unchanged || (silent && !editor.hidden)) return;
             if (result.dry) {
                 result.items = [];
                 for (const [sender, ids] of result.groups) {
@@ -270,7 +327,7 @@ $(function () {
             }
             $('.rq-count').text(result.items.length);
             if (!pageOpen()) return;
-            if (silent && queue && result.revision === queue.revision && result.context === queue.context && result.writable === queue.writable) return;
+            if (silent && queue && result.revision === queue.revision && result.triageVersion === queue.triageVersion && result.context === queue.context && result.writable === queue.writable) return;
             if (silent) {
                 preferred = current?.id;
                 restore = selection(true);
@@ -301,10 +358,20 @@ $(function () {
                 : 'New messages will appear here after the next scan.';
             if (queue?.dry !== result.dry || queue?.account !== result.account) {
                 preferred = null;
+                stateFilter.value = '';
                 filter.value = '';
                 feedback('');
             }
             queue = result;
+            const counts = new Map(Array.from(states.keys(), key => [key, 0]));
+            for (const row of queue.items) {
+                const state = triage(row).state;
+                counts.set(state, counts.get(state) + 1);
+            }
+            counts.set('', queue.items.length);
+            for (const option of stateFilter.options) {
+                option.text = states.get(option.value) + ' (' + counts.get(option.value).toLocaleString() + ')';
+            }
             byId('grid').hidden = !queue.items.length;
             byId('empty').hidden = !!queue.items.length;
             renderGroups(preferred, restore, retry);
@@ -318,11 +385,11 @@ $(function () {
         }
     }
 
-    function nextUnmatched() {
+    function nextVisible(matches) {
         const start = groupKeys.indexOf(groupKey(current));
         for (let step = 0; step < groupKeys.length; ++step) {
             const key = groupKeys[(start + step) % groupKeys.length];
-            const next = groups.get(key).find(row => !scope.matches(row));
+            const next = groups.get(key).find(matches);
             if (next) return next;
         }
     }
@@ -343,11 +410,11 @@ $(function () {
     }
 
     async function decide(choice) {
-        if (busy || !current || !queue.writable) return;
+        if (busy || !current || !queue.writable || !editor.hidden) return;
         busy = true;
         ++loadVersion;
         byId('grid').inert = true;
-        const next = queue.dry ? nextUnmatched() : queue.items.find(row => row.id !== current.id && groupKey(row) === groupKey(current));
+        const next = queue.dry ? nextVisible(row => !scope.matches(row)) : groups.get(groupKey(current)).find(row => row.id !== current.id);
         const count = choice.endsWith(':once') || choice === 'later' ? 1 : scope.count;
         let preferred = current.id;
         let restore = selection();
@@ -382,6 +449,7 @@ $(function () {
     byId('back').onclick = () => browse(offset - pageSize);
     byId('forward').onclick = () => browse(offset + pageSize);
     byId('mobile').onchange = e => select(groups.get(e.target.value)[0]);
+    stateFilter.onchange = () => renderGroups();
     filter.oninput = () => {
         clearTimeout(filterTimer);
         byId('clear').disabled = !filter.value;

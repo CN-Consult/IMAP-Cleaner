@@ -2,6 +2,7 @@
 
 use ImapCleaner\Imap\ImapFailure;
 use ImapCleaner\Storage\ReviewImpact;
+use ImapCleaner\Storage\ReviewTriage;
 use ImapCleaner\Storage\ReviewRepository;
 use ImapCleaner\Storage\DryReviews;
 use ImapCleaner\Storage\SqliteStore;
@@ -37,11 +38,20 @@ try {
     }
     $db = $post ? SqliteStore::open() : $reader;
     $reviews = new ReviewRepository($db, $account);
+    $triage = new ReviewTriage($db, $account, $dry);
     if ($post) {
         if (($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json') {
             respond(['error' => 'JSON required'], 415);
         }
-        $input = json_decode(file_get_contents('php://input', false, null, 0, 2048), true);
+        $input = json_decode(file_get_contents('php://input', false, null, 0, 8192), true);
+        if (($input['action'] ?? null) === 'triage') {
+            if (!is_int($input['id'] ?? null) || !is_string($input['context'] ?? null) || !is_int($input['version'] ?? null)
+                || !is_string($input['state'] ?? null) || !is_string($input['reason'] ?? null)) {
+                respond(['error' => 'Invalid triage update'], 400);
+            }
+            $triage->change($input['id'], $input['context'], $input['version'], $input['state'], $input['reason']);
+            respond(['saved' => true]);
+        }
         if (!is_int($input['id'] ?? null) || !is_string($input['choice'] ?? null) || !is_string($input['revision'] ?? null)) {
             respond(['error' => 'Invalid decision'], 400);
         }
@@ -76,12 +86,14 @@ try {
         }
         $ready = $scan && $scan['rules_hash'] === $simulation->rulesHash() && empty($status['locked']);
         $revision = $ready ? $scan['revision'] : 'waiting-'.$account;
-        if (($_GET['known'] ?? null) === $revision && $ready) {
+        $version = $triage->version();
+        if (($_GET['known'] ?? null) === $revision && ($_GET['triage'] ?? null) === (string) $version && $ready) {
             respond(['unchanged' => true, 'writable' => $writable]);
         }
         respond($accounts->metadata() + [
             'dry' => true, 'ready' => $ready, 'revision' => $revision,
             'context' => $ready ? $simulation->context($scan) : null,
+            'triageVersion' => $version, 'triage' => $ready ? $triage->entries() : [],
             'groups' => $ready ? $simulation->groups($revision) : [],
             'writable' => $writable && $ready, 'quarantined' => $reviews->countOpen(),
             'locked' => !empty($status['locked']),
@@ -105,6 +117,7 @@ try {
         $items[] = $row;
     }
     respond($accounts->metadata() + [
+        'triageVersion' => $triage->version(), 'triage' => $triage->entries(),
         'context' => $reviews->context(), 'items' => $items, 'revision' => $reviews->revision($rows),
         'queued' => count($reviews->pendingActions()), 'writable' => $writable,
     ]);
@@ -115,6 +128,8 @@ try {
 } catch (PDOException $e) {
     $busy = in_array(($e->errorInfo[1] ?? 0) & 255, [5, 6], true);
     respond(['error' => $busy ? 'SQLite is busy. Please retry.' : 'Review database unavailable.'], 503);
+} catch (InvalidArgumentException $e) {
+    respond(['error' => $e->getMessage()], 422);
 } catch (LogicException $e) {
     respond(['error' => $e->getMessage()], in_array($e->getCode(), [410, 412], true) ? $e->getCode() : 409);
 } catch (Throwable $e) {

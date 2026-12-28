@@ -345,6 +345,25 @@ current queue is preselected with Block. Ties favor the most specific
 wildcard. Without a wildcard, Sender is selected with no verdict.
 Check the scope before saving, especially for public suffixes marked Broad.
 
+### Triage status
+
+Every open message starts in **Needs triage**. Use **Edit status** below
+the preview to mark just this message **In triage** or **Needs manual
+triage**, or select **Needs triage** to reset it. You can edit or clear
+the optional reason (500 characters). The latest change shows the time
+and actor. The shared dashboard login is identified as **Web**.
+
+The dashboard counts each status for the selected account. Combine the
+status filter with domain search and sorting. Groups show visible counts,
+while rule previews include matches hidden by either filter. A status
+change never creates a rule or queues an IMAP move. Status alone does
+not prevent a matching rule from resolving the message.
+
+A dry-run status follows the unread inbox UID within its account, folder
+and UIDVALIDITY while that message remains cached. Quarantine cases have
+their own status until closed. The two queues are separate. Changing a
+status in one queue does not change it in the other.
+
 ### Preparing rules before activation
 
 Choose **Dry run** in Accounts and select that account in **Review queue**.

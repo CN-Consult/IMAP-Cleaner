@@ -51,6 +51,9 @@ try {
                 }
             }
         }
+        $simulated = $totals[$accounts->selected]['simulated'] ?? null;
+        $summary['triage'] = (new \ImapCleaner\Storage\ReviewTriage($db, $accounts->selected, $simulated !== null))
+            ->counts($simulated ?? $summary['pending']);
         $recent = $db->query(
             'SELECT kind,reason,verdict,pattern,created_at,target FROM events
              WHERE account_id=? ORDER BY created_at DESC,id DESC LIMIT 5',

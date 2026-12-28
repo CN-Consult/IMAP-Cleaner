@@ -20,6 +20,12 @@
                 <button data-group="domain" aria-pressed="false">Domain</button>
             </div>
             <div class="rq-tools">
+                <select id="rq-state-filter" class="custom-select custom-select-sm" aria-label="Filter by triage status">
+                    <option value="">All statuses</option>
+                    <option value="needs-triage">Needs triage</option>
+                    <option value="in-triage">In triage</option>
+                    <option value="needs-manual-triage">Needs manual triage</option>
+                </select>
                 <select id="rq-sort" class="custom-select custom-select-sm" aria-label="Sort groups">
                     <option value="queue">Queue order</option>
                     <option value="most">Most messages first</option>
@@ -55,6 +61,28 @@
             <div class="rq-preview">
                 <div class="rq-label"><i class="fas fa-align-left mr-1"></i> Text preview</div>
                 <div id="rq-text" dir="auto"></div>
+            </div>
+            <div class="rq-triage">
+                <div class="d-flex align-items-center flex-wrap">
+                    <span id="rq-state" class="badge"></span>
+                    <small id="rq-edited" class="rq-sub mx-2"></small>
+                    <button class="btn btn-link btn-sm ml-auto" id="rq-edit" aria-expanded="false" aria-controls="rq-editor">Edit status</button>
+                </div>
+                <div id="rq-note"></div>
+                <form id="rq-editor" hidden>
+                    <label for="rq-state-input">Triage status for this message</label>
+                    <select class="custom-select custom-select-sm" id="rq-state-input">
+                        <option value="needs-triage">Needs triage</option>
+                        <option value="in-triage">In triage</option>
+                        <option value="needs-manual-triage">Needs manual triage</option>
+                    </select>
+                    <label for="rq-reason">Reason (optional)</label>
+                    <textarea id="rq-reason" class="form-control form-control-sm" rows="2" maxlength="500"></textarea>
+                    <div class="text-right mt-2">
+                        <button class="btn btn-sm btn-light" id="rq-cancel" type="button">Cancel</button>
+                        <button class="btn btn-sm btn-primary" type="submit">Save status</button>
+                    </div>
+                </form>
             </div>
             <div class="rq-once" id="rq-once">
                 <button data-choice="allow:once" title="Return to inbox and mark as read"><i class="fas fa-inbox"></i> Release once</button>
