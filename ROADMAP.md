@@ -264,7 +264,35 @@ Unklare Fälle bleiben zur manuellen Prüfung sichtbar. Abgebrochene
 Reservierungen laufen aus. Ein Durchlauf ist nachvollziehbar und seine
 neuen Regeln lassen sich deaktivieren, ohne bestehende Regeln zu verändern.
 
-### 17. Automatische Tests mit GitHub Actions
+### 17. MCP-Reservierungen und Entscheidungsgrundlagen · v2.0.0-beta.16
+
+- Eigene aktive Reservierungen mit `list_triage_runs` anzeigen und mit
+  `release_triage_batch` vorzeitig freigeben. Gespeicherte Entscheidungen
+  und Regeln bleiben erhalten.
+- In `preview_rule` Konflikte mit Regeln, manuellen Prüfungen und anderen
+  Reservierungen vor dem Speichern erkennen.
+- In `get_sender_history` die wirksame Regel und weitere Treffer nach
+  Priorität mit Herkunft, Zeitpunkt und verfügbaren Begründungen zeigen.
+- SPF-, DKIM- und DMARC-Ergebnisse aus vertrauenswürdigen
+  Authentication-Results-Headern in Vorschauen bereitstellen. Fehlende
+  oder nicht vertrauenswürdige Ergebnisse kenntlich machen.
+
+**Abnahme** — Ein Client kann einen unterbrochenen Lauf ohne Wartezeit
+freigeben, Konflikte vorab erkennen und Einstufungen nachvollziehen.
+Konten und Schlüssel bleiben getrennt. Vorschauen ändern den Lesestatus nicht.
+
+### 18. Domain-Globs und Spamkampagnen · v2.0.0-beta.17
+
+- Domain-Globs als eigenen Regeltyp in Worker, Weboberfläche, Import,
+  Export und MCP unterstützen und eigene MCP-Rechte vergeben.
+- Wiederkehrende Domainmuster mit `find_domain_patterns` vorschlagen und
+  die betroffenen Domains und Nachrichten vorab anzeigen.
+- Die Geschwindigkeit mit großen Postfächern und Regellisten testen.
+
+**Abnahme** — Ein vorgeschlagenes Muster lässt sich prüfen und als Regel
+speichern. Bestehende Wildcards behalten ihre bisherige Bedeutung.
+
+### 19. Automatische Tests mit GitHub Actions
 
 - Bei Pushes und Pull Requests PHPUnit, PHPStan und den Code-Style prüfen.
   IMAP-Integrationstests mit isolierten Dovecot-Testpostfächern ausführen.
