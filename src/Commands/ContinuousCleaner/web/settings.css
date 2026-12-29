@@ -56,3 +56,11 @@ body[data-empty="1"] .rq-link, body[data-empty="1"] .dashboard { display: none !
 #mc-list > div { border-top: 1px solid #e1e7ef; padding: 1rem 0; }
 #mc-list .rq-sub { margin: .3rem 0 0; }
 @media (max-width: 1080px) { .mc-layout { grid-template-columns: minmax(0, 1fr); } }
+.mc-rights { background: white; border-radius: .4rem; padding: .8rem; margin-bottom: .8rem; }
+.mc-scopes { display: flex; flex-wrap: wrap; gap: .35rem .85rem; padding: .6rem 0; border-top: 1px solid #e1e7ef; }
+.mc-scopes strong { min-width: 5rem; }
+#mc-options .mc-scopes label { margin: 0; }
+.mc-run, .mc-entry { border-top: 1px solid #e1e7ef; padding: .65rem 0; overflow-wrap: anywhere; }
+.mc-run summary { cursor: pointer; font-weight: 600; }
+.mc-run summary span { font-weight: 400; margin: .25rem 0 .25rem 1rem; }
+.mc-entry { font-size: .9rem; margin-left: 1rem; }

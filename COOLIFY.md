@@ -102,7 +102,7 @@ matching older image. A SQLite restore cannot reverse IMAP moves.
 
 ## Optional MCP access
 
-[Configure MCP](README.md#read-only-mcp-server) under Settings after
+[Configure MCP](README.md#mcp-server) under Settings after
 deployment. It uses the existing internal HTTPS host and port. Forward
 the `Authorization` and `MCP-Protocol-Version` headers to `/mcp/` and
 exclude authorization headers and request bodies from proxy logs.

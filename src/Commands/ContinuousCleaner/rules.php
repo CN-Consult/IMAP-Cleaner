@@ -31,7 +31,7 @@
         <div class="rl-filters">
             <label class="rl-search">
                 <i class="fas fa-search"></i>
-                <input type="search" class="form-control" id="rl-search" placeholder="Search rules, names or sources" aria-label="Search rules, names or sources">
+                <input type="search" class="form-control" id="rl-search" placeholder="Search rules, names, comments or sources" aria-label="Search rules, names, comments or sources">
             </label>
             <select id="rl-list" class="custom-select" aria-label="Filter by list">
                 <option value="">All lists</option><option value="white">Allow</option><option value="gray">Graylist</option><option value="black">Block</option>
@@ -89,7 +89,12 @@
                     <option value="white">Allow</option><option value="gray">Graylist</option><option value="black">Block</option>
                 </select>
             </div>
+            <div id="rl-commentbox">
+                <label for="rl-comment">Comment <span class="rq-sub">(optional)</span></label>
+                <textarea id="rl-comment" class="form-control" rows="2" maxlength="1000" placeholder="Why do you keep this rule?"></textarea>
+            </div>
             <div id="rl-info"></div>
+            <section id="rl-history" aria-live="polite" hidden></section>
             <footer>
                 <button type="button" class="btn rl-light" id="rl-cancel">Cancel</button>
                 <button type="submit" class="btn btn-primary" id="rl-submit">Save rule</button>

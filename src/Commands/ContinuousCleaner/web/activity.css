@@ -16,6 +16,9 @@
 #ops-period { width: auto; font-size: .9rem; }
 .dashboard .info-box { border-radius: .55rem; box-shadow: 0 2px 6px #20344c0a; border: 1px solid #dfe4ea; }
 .dashboard .info-box .info-box-icon { width: 52px; height: 52px; font-size: 1.35rem; box-shadow: none !important; }
+#manual-reviews { color: inherit; text-decoration: none; }
+#manual-reviews:hover, #manual-reviews:focus-visible { border-color: #096acf; }
+#manual-reviews .manual-open { background-color: #ed850c; color: #202832; }
 .dashboard .info-box-content { padding-right: .25rem; }
 .dashboard .info-box-text, .dashboard .ops-caption { font-size: .92rem; font-weight: 500; color: #536479; }
 .dashboard .info-box-number { font-size: 1.1rem; }

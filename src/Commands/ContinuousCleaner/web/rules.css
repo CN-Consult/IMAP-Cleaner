@@ -117,3 +117,13 @@
     .rl-account { grid-column: 1/-1; }
     .rl-account::before { content: "Account · "; }
 }
+
+#rl-dialog { max-height: 92vh; overflow-y: auto; }
+#rl-comment { resize: vertical; }
+#rl-history { margin-top: 1rem; overflow-wrap: anywhere; }
+.rl-decision { margin-top: .55rem; padding: .7rem .85rem; background: #f4f7fa; border-radius: .45rem; font-size: .9rem; }
+.rl-decision small { display: block; color: #536479; margin-bottom: .2rem; }
+.rl-decision div { white-space: pre-wrap; margin-top: .25rem; }
+.rl-decision.rl-selected { background: #eaf4ff; border-left: 3px solid #096acf; }
+.rl-other-decisions { margin-top: 1rem; border-top: 1px solid var(--edge); }
+.rl-other-decisions summary { cursor: pointer; color: var(--blue); font-weight: 600; padding: .8rem 0 .25rem; }

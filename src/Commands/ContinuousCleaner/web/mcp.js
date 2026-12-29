@@ -4,6 +4,7 @@ $(function () {
     const endpoint = new URL('mcp/', location.href).href;
     const form = el('form');
     let busy = false;
+    let editing = null;
     const text = (tag, value, cls = '') => {
         const node = document.createElement(tag);
         node.textContent = value;
@@ -19,8 +20,76 @@ $(function () {
         el('secret').hidden = true;
         el('add').disabled = !el('options').childElementCount;
     }
-    async function api(data) {
-        const response = await fetch('backend/mcp/', data ? {
+    const lists = {white:'Whitelist', gray:'Graylist', black:'Blacklist'};
+    function permissions(id, name) {
+        const group = text('div', '', 'mc-grant');
+        const rights = text('div', '', 'mc-rights');
+        const check = (parent, title, value) => {
+            const label = text('label', title);
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.value = value;
+            label.prepend(input);
+            parent.append(label);
+            return input;
+        };
+        const account = check(group, name, id);
+        account.className = 'mc-account';
+        rights.hidden = true;
+        account.onchange = () => { rights.hidden = !account.checked; };
+        check(rights, 'Refer to manual triage', 'manual');
+        for (const [verdict, title] of Object.entries(lists)) {
+            const row = text('div', '', 'mc-scopes');
+            row.append(text('strong', title));
+            check(row, 'Sender', verdict + ':sender');
+            check(row, 'Domain', verdict + ':domain');
+            const wildcard = check(row, 'Wildcard', verdict + ':wildcard');
+            const broad = check(row, 'Broad', verdict + ':broad');
+            broad.disabled = true;
+            wildcard.onchange = () => {
+                if (!wildcard.checked) broad.checked = false;
+                broad.disabled = !wildcard.checked;
+            };
+            rights.append(row);
+        }
+        group.append(rights);
+        return group;
+    }
+    let before = 0;
+    async function runs(older = false) {
+        const rows = await api(null, '?before=' + (older ? before : 0));
+        const container = el('runs');
+        if (!older) container.replaceChildren();
+        if (!older && !rows.length) container.append(text('p', 'No reservations yet.', 'text-muted'));
+        for (const run of rows) {
+            before = run.id;
+            const panel = text('details', '', 'mc-run');
+            const count = new Set(run.decisions.filter(d => d.pattern).map(d => d.pattern)).size;
+            const active = new Set(run.decisions.map(d => d.rule_id).filter(Boolean)).size;
+            const manual = run.decisions.filter(d => !d.pattern).length;
+            const summary = text('summary', '#' + run.id + ' · ' + run.account + ' · ' + run.mode + ' · ' + run.client + ' · ' + run.created_at + ' UTC');
+            summary.append(text('span', run.reserved + ' reserved · ' + count + ' rules · ' + run.matched + ' matches · ' + manual + ' manual' + (run.disabled_at ? ' · Disabled' : ''), 'rq-sub d-block'));
+            panel.append(summary);
+            for (const d of run.decisions) {
+                const entry = text('div', '', 'mc-entry');
+                entry.append(text('strong', '#' + d.message.split(':').pop() + ' · ' + (d.pattern ? lists[d.verdict] + ' · ' + d.pattern : 'Manual review')), text('div', d.reason, 'text-muted'));
+                panel.append(entry);
+            }
+            if (!run.disabled_at && (active || Date.parse(run.expires_at.replace(' ', 'T') + 'Z') > Date.now())) {
+                const stop = text('button', 'Disable run (' + active + ' rules)', 'btn btn-sm btn-outline-danger my-2');
+                stop.onclick = () => {
+                    if (confirm('Disable unchanged rules and release reservations for run #' + run.id + '? Mail moves will not be undone.')) update({action:'disable_run',id:run.id});
+                };
+                panel.append(stop);
+            }
+            container.append(panel);
+        }
+        el('more').hidden = rows.length < 20;
+    }
+    el('refresh').onclick = () => runs().catch(e => error(e.message));
+    el('more').onclick = () => runs(true).catch(e => error(e.message));
+    async function api(data, suffix = '') {
+        const response = await fetch('backend/mcp/' + suffix, data ? {
             method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify(data)
         } : {});
         if (response.status === 401) location.reload();
@@ -36,12 +105,7 @@ $(function () {
         const accounts = new Map(data.accounts.map(a => [a.id, a.name + ' · ' + a.email]));
         el('options').replaceChildren();
         for (const [id, name] of accounts) {
-            const label = text('label', name);
-            const input = document.createElement('input');
-            input.type = 'checkbox';
-            input.value = id;
-            label.prepend(input);
-            el('options').append(label);
+            el('options').append(permissions(id, name));
         }
         el('add').disabled = !accounts.size || !el('secret').hidden;
         el('list').replaceChildren();
@@ -53,9 +117,14 @@ $(function () {
             revoke.onclick = () => {
                 if (confirm('Permanently revoke “' + key.name + '”?')) update({action:'revoke', id:key.id});
             };
-            head.append(text('strong', key.name), revoke);
+            const edit = text('button', 'Edit', 'btn btn-sm btn-outline-primary mr-2');
+            edit.disabled = !accounts.size || !el('secret').hidden;
+            edit.onclick = () => openForm(key);
+            const actions = text('div', '', 'text-nowrap');
+            actions.append(edit, revoke);
+            head.append(text('strong', key.name), actions);
             const last = key.last_used ? 'Last used ' + new Date(key.last_used.replace(' ', 'T') + 'Z').toLocaleString() : 'Never used';
-            item.append(head, text('div', key.accounts.map(id => accounts.get(id)).join(', ') || 'No accounts', 'rq-sub'),
+            item.append(head, text('div', key.accounts.map(id => accounts.get(id) + ' — ' + (key.permissions[id].join(', ') || 'Read only')).join(' · ') || 'No accounts', 'rq-sub'),
                 text('small', last, 'text-muted'));
             el('list').append(item);
         }
@@ -77,6 +146,7 @@ $(function () {
                 }
             }
             render(await api());
+            await runs();
         } catch (e) {
             if (data?.action === 'toggle') el('enabled').checked = !data.enabled;
             error(e.message);
@@ -85,19 +155,53 @@ $(function () {
         }
     }
     el('enabled').onchange = () => update({action:'toggle',enabled:el('enabled').checked});
-    el('add').onclick = () => {
+    function openForm(key = null) {
+        editing = key;
+        error();
         form.reset();
+        el('title').textContent = key ? 'Edit key · Secret stays unchanged' : 'New API key';
+        el('save').textContent = key ? 'Save changes' : 'Generate key';
+        el('name').value = key?.name ?? '';
+        for (const account of form.querySelectorAll('.mc-account')) {
+            const selected = key?.permissions[account.value];
+            account.checked = !!selected;
+            account.onchange();
+            for (const box of account.closest('.mc-grant').querySelectorAll('.mc-rights input')) {
+                box.checked = selected?.includes(box.value) ?? false;
+                if (box.onchange) box.onchange();
+            }
+        }
         form.hidden = false;
         el('name').focus();
-    };
+    }
+    el('add').onclick = () => openForm();
     el('cancel').onclick = () => { form.hidden = true; error(); };
     form.onsubmit = event => {
         event.preventDefault();
-        const accounts = Array.from(el('options').querySelectorAll('input:checked'), input => Number(input.value));
+        const grants = {};
+        for (const input of el('options').querySelectorAll('.mc-account:checked')) {
+            grants[input.value] = Array.from(input.closest('.mc-grant').querySelectorAll('.mc-rights input:checked'), box => box.value);
+        }
+        const accounts = Object.keys(grants).map(Number);
         if (!accounts.length) return error('Select at least one account.');
-        update({action:'create',name:el('name').value.trim(),accounts});
+        const data = {action:'create',name:el('name').value.trim(),accounts,permissions:grants};
+        if (editing) {
+            const additions = [];
+            for (const input of form.querySelectorAll('.mc-account:checked')) {
+                const previous = editing.permissions[input.value];
+                const added = grants[input.value].filter(value => !previous?.includes(value));
+                if (!previous) added.unshift('Read');
+                if (added.length) additions.push(input.parentElement.textContent + ' — ' + added.join(', '));
+            }
+            if (additions.length && !confirm('Give all clients using “' + editing.name + '” this additional access?\n\n' + additions.join('\n'))) return;
+            Object.assign(data, {action:'edit', id:editing.id, revision:editing.revision});
+        }
+        update(data);
     };
-    el('done').onclick = forget;
+    el('done').onclick = () => {
+        forget();
+        update();
+    };
     el('endpoint').textContent = endpoint;
     function config() {
         const codex = el('client').value === 'Codex';

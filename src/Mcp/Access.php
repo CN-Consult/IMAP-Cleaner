@@ -18,21 +18,44 @@ final readonly class Access
 
     public function accounts(?int $key = null): array
     {
-        return $this->db->query(
-            "SELECT a.id,a.name,a.email,s.mode FROM accounts a JOIN account_settings s ON s.account_id=a.id
+        $rows = $this->db->query(
+            "SELECT a.id,a.name,a.email,s.mode, (SELECT permissions FROM mcp_grants WHERE key_id=? AND account_id=a.id) AS permissions FROM accounts a JOIN account_settings s ON s.account_id=a.id
              WHERE s.mode!='removed' AND (? IS NULL OR a.id IN (SELECT account_id FROM mcp_grants WHERE key_id=?))
              ORDER BY a.id",
-            [$key, $key]
+            [$key, $key, $key]
         )->fetchAll();
+        foreach ($rows as &$row) {
+            $row['permissions'] = json_decode($row['permissions'] ?? '[]', true, flags: JSON_THROW_ON_ERROR);
+        }
+        return $rows;
     }
 
     public function settings(): array
     {
         $keys = $this->db->query('SELECT id,name,created_at,last_used FROM mcp_keys ORDER BY id DESC')->fetchAll();
         foreach ($keys as &$key) {
-            $key['accounts'] = array_column($this->accounts($key['id']), 'id');
+            $grants = $this->accounts($key['id']);
+            $key['accounts'] = array_column($grants, 'id');
+            $key['permissions'] = array_column($grants, 'permissions', 'id');
+            $key['revision'] = hash('sha256', serialize([$key['name'], $key['permissions']]));
         }
         return ['enabled' => $this->enabled(), 'accounts' => $this->accounts(), 'keys' => $keys];
+    }
+
+    public function runs(int $before = 0): array
+    {
+        $runs = $this->db->query(
+            'SELECT r.*,a.name AS account FROM mcp_runs r JOIN accounts a ON a.id=r.account_id
+             WHERE r.id<? ORDER BY r.id DESC LIMIT 20',
+            [$before ?: PHP_INT_MAX]
+        )->fetchAll();
+        foreach ($runs as &$run) {
+            $run['decisions'] = $this->db->query(
+                'SELECT message,reason,pattern,verdict,rule_id FROM mcp_decisions WHERE run_id=? ORDER BY rowid',
+                [$run['id']]
+            )->fetchAll();
+        }
+        return $runs;
     }
 
     public function change(array $input): array
@@ -47,22 +70,54 @@ final readonly class Access
                 $this->db->query('DELETE FROM mcp_keys WHERE id=?', [$input['id']]);
                 return [];
             }
+            if ($action === 'disable_run' && is_int($input['id'] ?? null)) {
+                $id = $input['id'];
+                $this->db->query('UPDATE rules SET enabled=0 WHERE id IN (SELECT rule_id FROM mcp_decisions WHERE run_id=?)', [$id]);
+                $this->db->query('UPDATE mcp_runs SET disabled_at=CURRENT_TIMESTAMP WHERE id=? AND disabled_at IS NULL', [$id]);
+                return [];
+            }
             $name = trim($input['name'] ?? '');
             $ids = $input['accounts'] ?? [];
-            if ($action !== 'create' || $name === '' || mb_strlen($name) > 60 || !is_array($ids) || !$ids) {
+            if (!in_array($action, ['create', 'edit'], true) || $name === '' || mb_strlen($name) > 60 || !is_array($ids) || !$ids) {
                 throw new InvalidArgumentException('Enter a key name and select at least one account.');
             }
             $allowed = array_column($this->accounts(), 'id');
-            $secret = 'imc_'.bin2hex(random_bytes(32));
-            $this->db->query('INSERT INTO mcp_keys(name,digest) VALUES(?,?)', [$name, hash('sha256', $secret)]);
-            $key = $this->db->query('SELECT last_insert_rowid()')->fetchColumn();
+            if ($action === 'edit') {
+                $key = $input['id'] ?? null;
+                $current = array_find($this->settings()['keys'], static fn ($row) => $row['id'] === $key);
+                if (!$current || $current['revision'] !== ($input['revision'] ?? null)) {
+                    throw new \LogicException('Key changed or revoked. Reload before editing.');
+                }
+                $this->db->query('UPDATE mcp_keys SET name=? WHERE id=?', [$name, $key]);
+                foreach ($current['permissions'] as $account => $previous) {
+                    // Deleting a grant releases its leases. Keep unrelated reservations intact.
+                    if (!in_array($account, $ids, true) || ($previous && empty($input['permissions'][$account]))) {
+                        $this->db->query('DELETE FROM mcp_grants WHERE key_id=? AND account_id=?', [$key, $account]);
+                    }
+                }
+            } else {
+                $secret = 'imc_'.bin2hex(random_bytes(32));
+                $this->db->query('INSERT INTO mcp_keys(name,digest) VALUES(?,?)', [$name, hash('sha256', $secret)]);
+                $key = $this->db->query('SELECT last_insert_rowid()')->fetchColumn();
+            }
             foreach ($ids as $id) {
                 if (!in_array($id, $allowed, true)) {
                     throw new InvalidArgumentException('Unknown account.');
                 }
-                $this->db->query('INSERT OR IGNORE INTO mcp_grants VALUES(?,?)', [$key, $id]);
+                $permissions = $input['permissions'][$id] ?? [];
+                if (!is_array($permissions) || !array_is_list($permissions)
+                    || array_any($permissions, static fn ($value) => !is_string($value)
+                        || !preg_match('/^(manual|(white|gray|black):(sender|domain|wildcard|broad))$/D', $value)
+                        || (str_ends_with($value, ':broad') && !in_array(str_replace(':broad', ':wildcard', $value), $permissions, true)))) {
+                    throw new InvalidArgumentException('Invalid permissions.');
+                }
+                $this->db->query(
+                    'INSERT INTO mcp_grants(key_id,account_id,permissions) VALUES(?,?,?)
+                     ON CONFLICT(key_id,account_id) DO UPDATE SET permissions=excluded.permissions',
+                    [$key, $id, json_encode($permissions, JSON_THROW_ON_ERROR)]
+                );
             }
-            return ['secret' => $secret];
+            return isset($secret) ? ['secret' => $secret] : [];
         });
     }
 

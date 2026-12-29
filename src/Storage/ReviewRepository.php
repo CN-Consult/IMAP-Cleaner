@@ -152,7 +152,7 @@ final readonly class ReviewRepository
         }
     }
 
-    private function applyRules(?array $affected = null): void
+    public function applyRules(?array $affected = null): void
     {
         $classifier = new Classifier($this->rules->all());
         foreach ($this->pending() as $row) {

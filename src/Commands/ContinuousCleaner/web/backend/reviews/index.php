@@ -72,12 +72,13 @@ try {
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         respond(['error' => 'Method not allowed'], 405);
     }
+    if (isset($_GET['count'])) {
+        $open = $dry ? ((new DryReviews($db, $account))->snapshot()['total'] ?? 0) : $reviews->countOpen();
+        respond(['open' => $open, 'manual' => $triage->counts($open)['needs-manual-triage'], 'account' => $account]);
+    }
     if ($dry) {
         $simulation = new DryReviews($db, $account);
         $scan = $simulation->snapshot();
-        if (isset($_GET['count'])) {
-            respond(['open' => $scan['total'] ?? 0]);
-        }
         if (isset($_GET['id'])) {
             if (!$scan || !empty($status['locked'])) {
                 respond(['error' => 'Simulation changed or unavailable'], 409);
@@ -101,9 +102,6 @@ try {
     }
     if (isset($_GET['revision']) || (isset($_GET['context']) && $_GET['context'] !== $reviews->context())) {
         respond(['error' => 'Account mode changed'], 409);
-    }
-    if (isset($_GET['count'])) {
-        respond(['open' => $reviews->countOpen()]);
     }
     if (isset($_GET['id'])) {
         $detail = $reviews->detail((int) $_GET['id']);

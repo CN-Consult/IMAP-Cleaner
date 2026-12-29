@@ -291,12 +291,15 @@ $(function () {
 
     async function refresh() {
         if (pageOpen()) return load(undefined, true);
+        // The dashboard refreshes both the card and the badge from one snapshot.
+        const dashboardOpen = () => $('#dashboardNavLink').hasClass('active');
+        if (dashboardOpen()) return;
+        const selected = reviewAccount;
         try {
-            const selected = $('#dashboardNavLink').hasClass('active') ? dashboardAccount() : undefined;
             const result = await request(api + '?count=1', null, selected);
-            if (!pageOpen()) $('.rq-count').text(result.open);
+            if (!pageOpen() && !dashboardOpen() && selected === reviewAccount) showManualCount(result.manual, result.account);
         } catch {
-            $('.rq-count').text('');
+            if (!pageOpen() && !dashboardOpen() && selected === reviewAccount) showManualCount(null, selected);
         }
     }
 
@@ -307,7 +310,7 @@ $(function () {
         };
     }
 
-    async function load(preferred = current?.id, silent = false, account = queue?.account, restore, retry = true) {
+    async function load(preferred = current?.id, silent = false, account = queue?.account, restore, retry = true, initialState) {
         if (busy || (silent && (polling || !editor.hidden))) return;
         const version = ++loadVersion;
         if (silent) polling = true;
@@ -325,7 +328,6 @@ $(function () {
                 result.items.sort((a, b) => b.id - a.id);
                 delete result.groups;
             }
-            $('.rq-count').text(result.items.length);
             if (!pageOpen()) return;
             if (silent && queue && result.revision === queue.revision && result.triageVersion === queue.triageVersion && result.context === queue.context && result.writable === queue.writable) return;
             if (silent) {
@@ -362,12 +364,17 @@ $(function () {
                 filter.value = '';
                 feedback('');
             }
+            if (initialState !== undefined) {
+                stateFilter.value = initialState;
+                filter.value = '';
+            }
             queue = result;
             const counts = new Map(Array.from(states.keys(), key => [key, 0]));
             for (const row of queue.items) {
                 const state = triage(row).state;
                 counts.set(state, counts.get(state) + 1);
             }
+            showManualCount(counts.get('needs-manual-triage'), queue.account);
             counts.set('', queue.items.length);
             for (const option of stateFilter.options) {
                 option.text = states.get(option.value) + ' (' + counts.get(option.value).toLocaleString() + ')';
@@ -484,14 +491,17 @@ $(function () {
         showAccount(byId('account'), byId('worker'), queue);
     };
     byId('refresh').onclick = () => { feedback(''); load(current?.id, false, queue?.account, selection()); };
-    $('#reviewNav').on('click', (event, target) => {
+    $('#reviewNav').on('click', (event, target, initialState) => {
         if (window.innerWidth < 992) $('body').removeClass('sidebar-open').addClass('sidebar-closed sidebar-collapse');
-        target ??= dashboardTarget;
-        if (target) load(null, false, target);
+        target ??= dashboardTarget ?? reviewAccount;
+        if (initialState !== undefined) load(null, false, target, null, true, initialState);
+        else if (target && target !== queue?.account) load(null, false, target);
         else load();
     });
     $('.rq-link').on('click', function () {
-        $('#reviewNav').trigger('click', [this.closest('.dashboard') ? dashboardAccount() : undefined]);
+        const fromDashboard = !!this.closest('.dashboard');
+        $('#reviewNav').trigger('click', [fromDashboard ? dashboardAccount() : undefined,
+            fromDashboard ? this.dataset.state || '' : undefined]);
     });
     if (location.hash === '#reviews') $('#reviewNav').trigger('click');
     else refresh();

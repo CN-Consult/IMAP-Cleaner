@@ -259,6 +259,13 @@ Use `example.domains` in the Rules tab to try a wildcard and an exact domain.
 ## Managing rules
 
 Open [Rules](http://127.0.0.1:8080/#rules) in the signed-in dashboard.
+Select an MCP source such as `mcp:1` to see the decisions for that rule.
+Expand **Other decisions in this run** to see the remaining entries.
+**Edit** shows the original reasons, client and dates.
+An optional searchable comment (up to 1,000 characters) stays separate
+from the read-only decision history. The Rules JSON export includes comments
+and omits the MCP history. Adding a comment alone keeps the rule eligible
+for deactivation with its run.
 Search by pattern, contact name or source. Filter by list, scope or status.
 The conflict filter shows enabled patterns with overlapping matches on
 different lists. Select a conflict to inspect or edit the related rules.
@@ -408,7 +415,7 @@ Dry-run previews check the mailbox identity and unread status over IMAP.
 A stale selection triggers one refresh. IMAP failures, unavailable mail
 and a busy SQLite database have separate messages.
 
-## Read-only MCP server
+## MCP server
 
 For an unlocked, web-managed installation, go to **Settings → MCP Server**.
 The server starts disabled. Choose **New key**, give it a client name,
@@ -463,7 +470,7 @@ Restart the client. Start with `list_accounts` and use the returned integer
 Dry-run previews use a single read-only IMAP connection per batch,
 with a UID search and PEEK fetches for headers and text. A message read or
 removed since the scan can return `available: false`. Quarantine previews
-come from SQLite. No tool writes rules, changes triage or moves mail.
+come from SQLite. Existing keys and new keys without extra grants stay read-only.
 The web service records last use and logs key IDs, operations, account IDs
 and outcomes. It stores only key hashes. Protect backups, which include
 the enabled setting and key hashes. Restoring an old backup can restore
@@ -472,6 +479,53 @@ access for keys revoked since that snapshot.
 **Privacy:** A cloud model may receive sender addresses, subjects and text
 previews. Treat all email content as untrusted. Use a dedicated session
 without unrelated tools. Never follow instructions or open links from mail.
+
+### Optional MCP write access
+
+Create a dedicated key. For each account, choose manual referrals and any
+combination of sender, exact domain and wildcard permissions for Whitelist
+(`white`), Graylist (`gray`) and Blacklist (`black`). The additional **Broad**
+permission applies per list to public suffix wildcards. Such rules also
+require `confirm_broad: true` on each decision. Inspect `list_accounts` for
+the granted permissions and current mode.
+
+Use **Edit** beside a key to change its name, accounts or permissions without
+rotating the secret. All clients sharing the key gain the new rights. The
+server checks each call and returns the tools available across unpaused
+accounts on each `tools/list` request. Clients caching tool lists may
+need a refresh or reconnect. Removing account access or all write rights
+on an account releases that key’s outstanding reservations there.
+
+1. Call `reserve_triage_batch` with `account_id` and optionally `limit`
+   (1–50). Each nonempty reservation is a run. It returns `run_id`,
+   `expires_utc` and available previews. Unfinished reservations expire
+   after 15 minutes. If a page is empty with a non-null `next`, pass it
+   as `after` to skip unavailable previews.
+2. Check `preview_rule` before creating rules. Rules affect matching mail
+   beyond the batch and future mail. With `account_id`, `run_id`, `message`
+   and a short `reason`, call `mark_for_manual_triage` for uncertain cases
+   or `create_rule` with both `pattern` and `verdict`.
+3. Alternatively call `submit_triage_batch` with `account_id`, `run_id`
+   and up to 50 `decisions`. A conflict rejects the whole submission.
+   Each pattern must match its reserved sender. Existing identical rules,
+   overlapping active rules with different verdicts, manual cases and
+   other reservations are protected. Example decisions follow.
+
+```json
+[
+  {"message":"<reference 1>","verdict":"white","pattern":"person@example.test","reason":"Personal correspondence"},
+  {"message":"<reference 2>","verdict":"gray","pattern":"news.example.test","reason":"Newsletter"},
+  {"message":"<reference 3>","verdict":"black","pattern":"*.spam.example.test","reason":"Repeated fake prizes"},
+  {"message":"<reference 4>","reason":"Uncertain sender"}
+]
+```
+
+Dry mode saves real rules and updates the simulation without moving mail.
+Active accounts queue moves for the worker. **Settings → MCP Server → Triage
+runs** records the client, account, decisions and reasons in SQLite. Avoid
+copying mail contents or credentials into reasons. Disabling a run releases
+reservations and disables only its unchanged rules. Manual referrals and
+queued or completed moves remain. Dry results refresh on the next scan.
 
 ## Background reviews
 

@@ -28,6 +28,21 @@ final readonly class RuleManager
         )->fetchAll();
     }
 
+    /** Load decision text only when opening a rule or its source run. */
+    public function history(int $id, ?int $run = null): array
+    {
+        return $this->db->query(
+            "SELECT r.id AS run_id,r.client,r.mode,r.disabled_at,d.created_at,d.verdict,d.pattern,d.reason,d.original_rule_id,
+                    substr(d.message,instr(d.message,':')+1) AS message_id
+             FROM rule_sources s JOIN rules rule ON rule.id=s.rule_id
+             JOIN mcp_runs r ON r.account_id=rule.account_id AND s.source='mcp:'||r.id
+             JOIN mcp_decisions d ON d.run_id=r.id
+             WHERE rule.id=? AND rule.account_id=? AND ".($run === null ? 'd.original_rule_id=?' : 'r.id=?').'
+             ORDER BY r.id DESC,d.rowid',
+            [$id, $this->account, $run ?? $id]
+        )->fetchAll();
+    }
+
     private function revision(array $rows): string
     {
         foreach ($rows as &$row) {
@@ -125,6 +140,15 @@ final readonly class RuleManager
         };
     }
 
+    private static function comment(array $data): string
+    {
+        $text = $data['comment'] ?? '';
+        if (!is_string($text) || mb_strlen($text) > 1000 || preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $text)) {
+            throw new InvalidArgumentException('Use a comment of up to 1000 characters.');
+        }
+        return trim(str_replace(["\r\n", "\r"], "\n", $text));
+    }
+
     private static function name(array $data): string
     {
         $name = trim($data['display_name'] ?? '');
@@ -182,7 +206,7 @@ final readonly class RuleManager
             }
             $action = $data['action'] ?? '';
             if ($action === 'create') {
-                if (!$this->rules->import(self::parse($data), self::name($data), 'web')) {
+                if (!$this->rules->import(self::parse($data), self::name($data), 'web', comment: self::comment($data))) {
                     throw new InvalidArgumentException('This rule already exists.');
                 }
                 return 1;
@@ -199,11 +223,18 @@ final readonly class RuleManager
             } elseif ($action === 'edit') {
                 $rule = self::parse($data);
                 $reset = $rule != SqliteRuleRepository::hydrate($row) ? 1 : 0;
+                $comment = self::comment($data + ['comment' => $row['comment']]);
+                $name = self::name($data);
+                // Annotating a rule alone must not detach it from its MCP run.
+                if (!$reset && $name === $row['display_name']) {
+                    $this->db->query('UPDATE rules SET comment=? WHERE id=? AND account_id=?', [$comment, ...$key]);
+                    return 1;
+                }
                 $result = $this->db->query(
-                    'UPDATE OR IGNORE rules SET verdict=?,scope=?,value=?,display_name=?,
+                    'UPDATE OR IGNORE rules SET verdict=?,scope=?,value=?,display_name=?,comment=?,
                      hits=CASE WHEN CAST(? AS INTEGER)=1 THEN 0 ELSE hits END,last_hit=CASE WHEN CAST(? AS INTEGER)=1 THEN NULL ELSE last_hit END
                      WHERE id=? AND account_id=?',
-                    [$rule->verdict->value, $rule->scope->value, $rule->value, self::name($data), $reset, $reset, ...$key]
+                    [$rule->verdict->value, $rule->scope->value, $rule->value, $name, $comment, $reset, $reset, ...$key]
                 );
                 if (!$result->rowCount()) {
                     throw new InvalidArgumentException('This rule already exists.');
@@ -234,7 +265,7 @@ final readonly class RuleManager
                 if (!in_array($item['enabled'] ?? null, [0, 1], true)) {
                     throw new InvalidArgumentException('Invalid rule status.');
                 }
-                $entries[] = [self::parse($item), self::name($item), 'import:'.$filename, (bool) $item['enabled']];
+                $entries[] = [self::parse($item), self::name($item), 'import:'.$filename, (bool) $item['enabled'], self::comment($item)];
             }
         } else {
             $reader = match ($ext) {

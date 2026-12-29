@@ -27,6 +27,18 @@ final class RuleManagerTest extends TestCase
         $this->manager->change($data + ['revision' => $this->manager->listing()['revision']]);
     }
 
+    public function testRuleComments(): void
+    {
+        $this->change(['action' => 'create', 'scope' => 'domain', 'verdict' => 'gray', 'value' => 'a.test',
+            'comment' => "  Notes\r\nÜmlaut  "]);
+        $row = $this->manager->listing()['items'][0];
+        self::assertSame("Notes\nÜmlaut", $row['comment']);
+        $this->change(['action' => 'edit', 'comment' => ''] + $row);
+        self::assertSame('', $this->manager->listing()['items'][0]['comment']);
+        $this->expectException(InvalidArgumentException::class);
+        $this->change(['action' => 'edit', 'comment' => str_repeat('x', 1001)] + $row);
+    }
+
     public function testPriorityOverlapNormalizationAndPausing(): void
     {
         $this->change(['action' => 'create', 'scope' => 'sender', 'verdict' => 'black', 'value' => 'one@new.shop.co.uk']);

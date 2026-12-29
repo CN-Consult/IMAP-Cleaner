@@ -30,7 +30,7 @@ $(function () {
         field('message').hidden = !text;
         field('message').textContent = text;
     }
-    async function api(data, account = snapshot?.account) {
+    async function api(data, account = snapshot?.account, extra = '') {
         const options = {headers: {}};
         if (data) {
             options.method = 'POST';
@@ -41,7 +41,7 @@ $(function () {
                 options.body = JSON.stringify(data);
             }
         }
-        const response = await fetch('backend/rules/' + (account ? '?account=' + account : ''), options);
+        const response = await fetch('backend/rules/' + (account ? '?account=' + account : '') + extra, options);
         if (response.status === 401) location.reload();
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.error || 'Request failed. Refresh and try again.');
@@ -56,7 +56,7 @@ $(function () {
             (!field('list').value || field('list').value === row.verdict) &&
             (!field('type').value || field('type').value === row.scope) &&
             (!status || (status === 'conflict' ? row.conflicts.length : status === (row.enabled ? 'active' : 'paused'))) &&
-            [pattern(row), row.display_name, ...row.sources].join(' ').toLowerCase().includes(query)
+            [pattern(row), row.display_name, row.comment, ...row.sources].join(' ').toLowerCase().includes(query)
         );
         page = Math.max(0, Math.min(page, Math.ceil(filtered.length / pageSize) - 1));
         const start = page * pageSize;
@@ -75,7 +75,18 @@ $(function () {
             const pill = element('span', null, 'rl-pill rl-' + row.verdict);
             pill.append(element('i', null, 'fas fa-' + icons[row.verdict]), lists[row.verdict]);
             list.append(pill);
-            const origin = element('td', row.sources.map(source).join(' · '), 'rl-source');
+            const origin = element('td', null, 'rl-source');
+            for (const value of row.sources) {
+                if (origin.childNodes.length) origin.append(' · ');
+                const run = /^mcp:([0-9]+)$/.exec(value);
+                if (run) {
+                    const link = button(value, null, () => openDialog('run', row, run[1]), 'rl-link');
+                    link.title = 'View triage run #' + run[1];
+                    origin.append(link);
+                } else {
+                    origin.append(source(value));
+                }
+            }
             const hits = element('td', null, 'rl-hits');
             const last = row.last_hit ? new Date(row.last_hit.replace(' ', 'T') + 'Z').toLocaleString() : 'No hits yet';
             hits.append(element('strong', row.hits), element('small', last));
@@ -180,27 +191,74 @@ $(function () {
         field('verdict').required = !field('listbox').hidden;
     }
 
-    function openDialog(mode, row = null) {
+    let historyRequest = 0;
+    async function showHistory(row, run, request) {
+        const panel = field('history');
+        panel.hidden = false;
+        panel.textContent = 'Loading decisions…';
+        try {
+            const decisions = await api(null, row.account_id, '&history=' + row.id + (run ? '&run=' + run : ''));
+            if (request !== historyRequest) return;
+            if (!decisions.length) {
+                panel.textContent = 'No linked decisions available.';
+                return;
+            }
+            const first = decisions[0];
+            const title = run ? first.client + ' · ' + first.mode + (first.disabled_at ? ' · Disabled' : '') : 'Original MCP decisions';
+            panel.replaceChildren(element('strong', title));
+            const others = [];
+            for (const decision of decisions) {
+                const entry = element('article', null, 'rl-decision');
+                if (run && decision.original_rule_id === row.id) entry.classList.add('rl-selected');
+                const time = new Date(decision.created_at.replace(' ', 'T') + 'Z').toLocaleString();
+                const context = run ? '' : decision.client + ' · Run #' + decision.run_id + ' · ';
+                const rule = decision.pattern ? lists[decision.verdict] + ' · ' + decision.pattern : 'Manual review';
+                entry.append(element('small', context + time + ' · Message #' + decision.message_id),
+                    element('strong', rule), element('div', decision.reason));
+                if (run && decision.original_rule_id !== row.id) others.push(entry);
+                else panel.append(entry);
+            }
+            if (others.length) {
+                if (others.length === decisions.length) {
+                    panel.append(element('p', 'No decisions linked to this rule.', 'rq-sub'));
+                }
+                const more = element('details', null, 'rl-other-decisions');
+                more.append(element('summary', 'Other decisions in this run (' + others.length + ')'), ...others);
+                panel.append(more);
+            }
+        } catch (error) {
+            if (request === historyRequest) panel.textContent = error.message;
+        }
+    }
+
+    function openDialog(mode, row = null, run = null) {
         if (!snapshot) return;
         action = mode;
         editing = row;
         revision = snapshot.revision;
         const changing = mode === 'edit' || mode === 'create';
         const toggle = row?.enabled ? 'Pause' : 'Enable';
-        const titles = {create:'Add rule', edit:'Edit rule', delete:'Delete rule?', toggle:toggle + ' rule?', import:'Import rules', conflict:'Conflicting rules'};
+        const titles = {run:'Triage run #' + run, create:'Add rule', edit:'Edit rule', delete:'Delete rule?', toggle:toggle + ' rule?', import:'Import rules', conflict:'Conflicting rules'};
         if (dialog.open) dialog.close();
         field('form').reset();
         showAccount(field('target'), field('target-note'), snapshot, !!row);
         field('title').textContent = titles[mode];
         field('fields').hidden = !changing;
+        field('commentbox').hidden = !changing;
+        field('comment').value = row?.comment || '';
+        field('history').hidden = true;
+        const request = ++historyRequest;
+        if (run || (mode === 'edit' && row.sources.some(value => /^mcp:[0-9]+$/.test(value)))) {
+            showHistory(row, run, request);
+        }
         field('value').required = changing;
         field('filebox').hidden = mode !== 'import';
         field('file').required = mode === 'import';
         field('error').hidden = true;
-        field('submit').hidden = mode === 'conflict';
+        field('submit').hidden = mode === 'conflict' || mode === 'run';
         field('submit').className = mode === 'delete' ? 'btn btn-danger' : 'btn btn-primary';
         field('submit').textContent = {delete:'Delete', toggle, import:'Import'}[mode] || 'Save rule';
-        field('cancel').textContent = mode === 'conflict' ? 'Close' : 'Cancel';
+        field('cancel').textContent = field('submit').hidden ? 'Close' : 'Cancel';
         field('verdict').value = row?.verdict || '';
         field('scope').value = row?.scope || 'sender';
         field('value').value = row ? pattern(row) : '';
@@ -221,16 +279,17 @@ $(function () {
         updateImport();
         updateType();
         dialog.showModal();
+        dialog.scrollTop = 0;
     }
 
     field('form').onsubmit = async event => {
         event.preventDefault();
-        if (action === 'conflict' || field('submit').disabled) return;
+        if (field('submit').hidden || field('submit').disabled) return;
         const target = Number(field('target').value);
         field('target').disabled = true;
         const verdict = field('verdict').value;
         let data = {action, revision, id: editing?.id, verdict, scope:field('scope').value,
-            value:field('value').value, display_name:field('name').value};
+            value:field('value').value, display_name:field('name').value, comment:field('comment').value};
         if (action === 'import') {
             data = new FormData();
             data.append('file', field('file').files[0]);
@@ -272,7 +331,7 @@ $(function () {
 
     field('export').onclick = () => {
         if (!snapshot) return;
-        const items = snapshot.items.map(({verdict,scope,value,display_name,enabled}) => ({verdict,scope,value,display_name,enabled}));
+        const items = snapshot.items.map(({verdict,scope,value,display_name,enabled,comment}) => ({verdict,scope,value,display_name,enabled,comment}));
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], {type:'application/json'}));
         link.download = 'imap-cleaner-rules.json';

@@ -53,12 +53,12 @@ final readonly class SqliteRuleRepository implements RuleRepository
         );
     }
 
-    public function import(Rule $rule, string $name, string $source, bool $enabled = true): bool
+    public function import(Rule $rule, string $name, string $source, bool $enabled = true, string $comment = ''): bool
     {
         $key = [$this->account, $rule->verdict->value, $rule->scope->value, $rule->value];
         $added = $this->db->query(
-            'INSERT INTO rules(account_id,verdict,scope,value,display_name,enabled) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING',
-            [...$key, $name, (int) $enabled]
+            'INSERT INTO rules(account_id,verdict,scope,value,display_name,enabled,comment) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
+            [...$key, $name, (int) $enabled, $comment]
         );
         $this->db->query(
             'INSERT INTO rule_sources(rule_id,source) SELECT id,? FROM rules

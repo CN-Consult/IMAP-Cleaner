@@ -90,7 +90,9 @@ $(function () {
                 row.querySelector('.worker-rate').textContent = total.scanned ? (100 * total.spam / total.scanned).toFixed(1) + '%' : '—';
                 row.querySelector('.worker-rate').title = 'Last ' + result.days + ' days';
             }
-            if ($('#dashboardNavLink').hasClass('active')) $('.rq-count').text(result.totals[result.account]?.simulated ?? result.pending);
+            const triage = result.triage;
+            const manual = triage['needs-manual-triage'];
+            if ($('#dashboardNavLink').hasClass('active')) showManualCount(manual, result.account);
             const totals = Object.values(result.totals);
             const sum = key => totals.reduce((count, row) => count + row[key], 0).toLocaleString();
             el('total-reviews').textContent = sum('pending');
@@ -100,12 +102,12 @@ $(function () {
             el('ops-rules').textContent = result.activeRules.toLocaleString();
             el('ops-wildcard-count').textContent = result.wildcardRules + (result.wildcardRules === 1 ? ' wildcard rule' : ' wildcard rules');
             const simulated = result.totals[result.account]?.simulated;
-            el('ops-pending').previousElementSibling.textContent = simulated == null ? 'Open reviews' : 'Simulated reviews';
-            el('ops-pending').textContent = (simulated ?? result.pending).toLocaleString();
-            el('ops-queued').textContent = simulated == null ? result.queued + ' pending moves' : result.pending + ' in quarantine';
-            const triage = result.triage;
-            el('ops-triage').textContent = triage['needs-triage'].toLocaleString() + ' need triage · ' +
-                triage['in-triage'].toLocaleString() + ' in triage · ' + triage['needs-manual-triage'].toLocaleString() + ' manual';
+            el('ops-pending').textContent = manual.toLocaleString();
+            el('manual-reviews').querySelector('.info-box-icon').className =
+                'info-box-icon elevation-1 ' + (manual ? 'manual-open' : 'bg-success');
+            el('ops-triage').textContent = (simulated ?? result.pending).toLocaleString() + ' total · ' +
+                triage['needs-triage'].toLocaleString() + ' pending · ' + triage['in-triage'].toLocaleString() + ' in triage';
+            el('ops-queued').textContent = simulated == null ? result.queued + ' pending moves' : 'Dry run · ' + result.pending + ' in quarantine';
             for (const option of el('ops-period').options) option.disabled = Number(option.value) > result.retention;
             if (el('ops-period').selectedOptions[0].disabled) {
                 el('ops-period').value = '1';
@@ -171,9 +173,10 @@ $(function () {
     el('log-prev').onclick = () => search(page - 1);
     el('log-next').onclick = () => search(page + 1);
     $(document).on('worker-selected', () => {
-        for (const key of ['pending', 'queued', 'rules', 'wildcard-count', 'rate', 'ratio', 'domains', 'wildcards', 'recent']) {
+        for (const key of ['pending', 'queued', 'triage', 'rules', 'wildcard-count', 'rate', 'ratio', 'domains', 'wildcards', 'recent']) {
             el('ops-' + key).textContent = '—';
         }
+        el('manual-reviews').querySelector('.info-box-icon').className = 'info-box-icon elevation-1 bg-secondary';
         el('ops-meter').style.width = '0%';
         updateSummary();
     });

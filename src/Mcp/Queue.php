@@ -19,8 +19,8 @@ use LogicException;
 /** All queries start with a single granted account. Only open reviews can be previewed. */
 final readonly class Queue
 {
-    private string $context;
-    private ?array $scan;
+    public string $context;
+    public ?array $scan;
     private string $source;
 
     public function __construct(private SqliteStore $db, private int $account, bool $dry)
@@ -32,17 +32,17 @@ final readonly class Queue
                 throw new LogicException('Wait for a completed scan.');
             }
             $this->context = $reviews->context($this->scan);
-            $this->source = "SELECT c.uid AS id,c.sender,NULL AS subject,NULL AS preview,NULL AS received_at,t.state
+            $this->source = "SELECT c.uid AS id,c.sender,NULL AS subject,NULL AS preview,NULL AS received_at,t.state,t.run_id
                 FROM dry_reviews d JOIN account_settings a ON a.account_id=d.account_id AND a.mode='dry'
                 JOIN json_each(d.uids) u CROSS JOIN scan_cache c ON c.account_id=d.account_id
                 AND c.folder=a.mailbox AND c.validity=d.validity AND c.uid=u.value
-                LEFT JOIN review_triage t ON t.account_id=c.account_id AND t.folder=c.folder AND t.validity=c.validity AND t.uid=c.uid
+                LEFT JOIN current_triage t ON t.account_id=c.account_id AND t.folder=c.folder AND t.validity=c.validity AND t.uid=c.uid
                 WHERE d.account_id=? AND d.revision=?";
         } else {
             $this->scan = null;
             $this->context = (new ReviewRepository($db, $account))->context();
-            $this->source = 'SELECT r.id,m.sender,m.subject,r.preview,COALESCE(r.received_at,m.received_at) AS received_at,t.state
-                FROM reviews r JOIN messages m ON m.id=r.message_id LEFT JOIN review_triage t ON t.review_id=r.id
+            $this->source = 'SELECT r.id,m.sender,m.subject,r.preview,COALESCE(r.received_at,m.received_at) AS received_at,t.state,t.run_id
+                FROM reviews r JOIN messages m ON m.id=r.message_id LEFT JOIN current_triage t ON t.review_id=r.id
                 WHERE m.account_id=? AND r.decision IS NULL';
         }
     }
@@ -54,6 +54,11 @@ final readonly class Queue
             $params[] = $this->scan['revision'];
         }
         return $this->db->query('WITH q AS ('.$this->source.') '.$sql, [...$params, ...$args]);
+    }
+
+    public function candidates(): iterable
+    {
+        return $this->query("SELECT id,sender,COALESCE(state,'needs-triage') AS state,run_id FROM q");
     }
 
     public function stats(): array

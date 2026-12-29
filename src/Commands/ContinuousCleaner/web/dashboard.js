@@ -2,6 +2,11 @@
 var currentUpdateInterval = null;
 let statsAccount;
 let dashboardTarget;
+let reviewAccount;
+function showManualCount(count, account) {
+    reviewAccount = account;
+    $('.rq-count').text(count == null ? '' : count.toLocaleString());
+}
 const workerRows = Array.from(document.querySelectorAll('button.worker-row'));
 function dashboardAccount() {
     return Number(workerRows.find(row => row.getAttribute('aria-pressed') === 'true')?.dataset.account) || undefined;
@@ -348,7 +353,7 @@ $(document).ready(function() {
     });
     workerRows.forEach(row => row.addEventListener('click', () => {
         workerRows.forEach(item => item.setAttribute('aria-pressed', String(row === item)));
-        $('.rq-count').text(row.querySelector('.worker-reviews').textContent);
+        showManualCount(null, dashboardAccount());
         $('#worker-label').text(row.querySelector('strong').textContent);
         $('#worker-email').text(row.querySelector('small').textContent);
         updateDashboard();

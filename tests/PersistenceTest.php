@@ -155,7 +155,7 @@ final class PersistenceTest extends TestCase
         $hash = hash_file('sha256', $path);
         $this->cli('new', 'restore', $path)->mustRun();
         $db = SqliteStore::open("$this->root/new");
-        self::assertSame(10, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(12, $db->query('PRAGMA user_version')->fetchColumn());
         self::assertSame('white', $db->query('SELECT verdict FROM processed')->fetchColumn());
         self::assertSame('Earlier scan · reason unavailable', $db->query('SELECT reason FROM events')->fetchColumn());
         self::assertSame('Old', $db->query('SELECT name FROM accounts')->fetchColumn());

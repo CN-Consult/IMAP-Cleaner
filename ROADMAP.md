@@ -249,12 +249,13 @@ Regeln bleiben unverändert.
 
 ### 16. Autonome KI-Triage · v2.0.0-beta.15
 
-- Schreibrechte je Schlüssel und Konto getrennt für Absender-, Domain- und
-  Wildcard-Sperren vergeben. Nur zu vorliegenden Fällen passende Regeln
-  erlauben, breite Wildcards gesondert absichern und Konflikte prüfen.
-- Gruppen zeitlich begrenzt reservieren. Mit `create_rule`,
-  `mark_for_manual_triage` und `submit_triage_batch` eindeutigen Spam
-  klassifizieren und unklare Fälle mit Begründung an Menschen übergeben.
+- Schreibrechte je Schlüssel und Konto für Whitelist, Graylist und Blacklist
+  getrennt nach Absender, Domain und Wildcard vergeben. Nur zu vorliegenden
+  Fällen passende Regeln erlauben, breite Wildcards gesondert absichern und
+  Konflikte prüfen.
+- Gruppen mit `reserve_triage_batch` zeitlich begrenzt reservieren. Mit `create_rule`,
+  `mark_for_manual_triage` und `submit_triage_batch` eindeutige Fälle
+  den drei Listen zuordnen und unklare Fälle mit Begründung an Menschen übergeben.
 - Herkunft und Entscheidungen pro Durchlauf protokollieren, Ergebnisse
   anzeigen und neu erstellte Regeln gemeinsam deaktivierbar machen.
 

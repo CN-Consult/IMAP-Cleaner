@@ -28,6 +28,9 @@ try {
     $writable = ($status['dryRun'] ?? true) === false;
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $manager = new RuleManager($reader, $account);
+        if (isset($_GET['history'])) {
+            ruleResponse($manager->history((int) $_GET['history'], isset($_GET['run']) ? (int) $_GET['run'] : null));
+        }
         ruleResponse($manager->listing() + $accounts->metadata() + ['writable' => $writable]);
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -37,7 +40,7 @@ try {
     if (str_starts_with($type, 'multipart/form-data')) {
         $input = ['action' => 'import'] + $_POST;
     } elseif ($type === 'application/json') {
-        $input = json_decode(file_get_contents('php://input', false, null, 0, 8192), true, flags: JSON_THROW_ON_ERROR);
+        $input = json_decode(file_get_contents('php://input', false, null, 0, 16384), true, flags: JSON_THROW_ON_ERROR);
     } else {
         ruleResponse(['error' => 'Expected JSON or a file upload.'], 415);
     }

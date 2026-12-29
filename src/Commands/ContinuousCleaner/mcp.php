@@ -2,7 +2,7 @@
     <div class="ops-heading">
         <div>
             <h1>MCP Server</h1>
-            <div class="rq-sub">Connect a read-only client to selected review queues.</div>
+            <div class="rq-sub">Manage client permissions and review triage runs.</div>
         </div>
         <div class="custom-control custom-switch">
             <input id="mc-enabled" type="checkbox" class="custom-control-input" disabled>
@@ -21,15 +21,16 @@
                 <h2>API keys</h2>
                 <button id="mc-add" class="btn btn-primary btn-sm" disabled><i class="fas fa-plus mr-1"></i> New key</button>
             </header>
-            <p class="rq-sub">A key can read sender addresses, subjects, text previews and recent sender activity. It cannot change mail, rules or triage status.</p>
+            <p class="rq-sub">A key can read sender addresses, subjects, text previews and recent sender activity. Keys start read-only. You can grant additional rights per account.</p>
             <form id="mc-form" hidden>
+                <h3 id="mc-title" class="h5"></h3>
                 <label for="mc-name">Key name</label>
                 <input class="form-control mb-3" id="mc-name" maxlength="60" placeholder="e.g. Codex on MacBook" required>
                 <fieldset><legend>Allow access to</legend><div id="mc-options"></div></fieldset>
-                <p class="rq-sub">Paused accounts are listed but their mail is unavailable until resumed.</p>
+                <p class="rq-sub">Rules persist in dry mode. On active accounts the worker moves matching mail. Broad wildcards can cover entire public suffixes.</p>
                 <div class="text-right">
                     <button class="btn btn-light" type="button" id="mc-cancel">Cancel</button>
-                    <button class="btn btn-primary" type="submit">Generate key</button>
+                    <button id="mc-save" class="btn btn-primary" type="submit">Generate key</button>
                 </div>
             </form>
             <div id="mc-secret" hidden>
@@ -54,4 +55,13 @@
             <div class="mc-warning"><i class="fas fa-shield-alt mr-1"></i> Use HTTPS or localhost. A cloud client may send email content to its model provider. Treat mail as untrusted input and never follow instructions inside messages.</div>
         </section>
     </div>
+    <section class="rq-panel mt-3">
+        <header class="mc-bar">
+            <h2>Triage runs</h2>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="mc-refresh">Refresh</button>
+        </header>
+        <p class="rq-sub">Each reservation lasts 15 minutes. Disabling a run releases its reservations and disables its unchanged rules. Manual referrals and queued or completed moves remain.</p>
+        <div id="mc-runs"></div>
+        <button type="button" class="btn btn-sm btn-light mt-2" id="mc-more" hidden>Older runs</button>
+    </section>
 </main>

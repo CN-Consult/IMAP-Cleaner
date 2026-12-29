@@ -33,7 +33,7 @@ final class McpTest extends TestCase
             }
         }
         $this->access = new Access($this->db);
-        $this->server = new Server(SqliteStore::read($this->path), 1);
+        $this->server = new Server(SqliteStore::read($this->path), 1, $this->path);
     }
 
     protected function tearDown(): void
@@ -55,6 +55,177 @@ final class McpTest extends TestCase
     {
         $rpc = $this->rpc('tools/call', ['name' => $tool, 'arguments' => (object) $args]);
         return $rpc['result']['structuredContent'] ?? $rpc;
+    }
+
+    private function writable(): void
+    {
+        $this->access->change(['action' => 'create', 'accounts' => [1,2], 'name' => 'Client',
+            'permissions' => [1 => ['manual','black:sender','gray:domain','white:wildcard']]]);
+        $this->access->change(['action' => 'toggle', 'enabled' => true]);
+    }
+
+    public function testMultiListRun(): void
+    {
+        $this->writable();
+        self::assertCount(11, $this->rpc('tools/list')['result']['tools']);
+        self::assertTrue($this->call('reserve_triage_batch', ['account_id' => 2])['result']['isError']);
+        $a = ['account_id' => 1];
+        $batch = $this->call('reserve_triage_batch', $a);
+        self::assertCount(3, $batch['items']);
+        self::assertSame([], $this->call('reserve_triage_batch', $a)['items']);
+        $run = $a + ['run_id' => $batch['run_id']];
+        $items = [];
+        foreach (['black' => 'a@a.test', 'white' => '*.a.test', 'gray' => 'nota.test'] as $verdict => $pattern) {
+            $items[] = (object) ['message' => $batch['items'][count($items)]['message'], 'verdict' => $verdict, 'pattern' => $pattern, 'reason' => 'Test'];
+        }
+        $items[2]->verdict = 'black';
+        self::assertTrue($this->call('submit_triage_batch', $run + ['decisions' => $items])['result']['isError']);
+        self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM rules')->fetchColumn());
+        $items[2]->verdict = 'gray';
+        $result = $this->call('submit_triage_batch', $run + ['decisions' => $items]);
+        self::assertSame(3, $result['matched']);
+        self::assertSame(['black:rule','white:rule','gray:rule'], $this->db->query('SELECT decision FROM reviews WHERE decision IS NOT NULL ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
+        self::assertCount(3, $this->access->runs()[0]['decisions']);
+        $this->db->query("UPDATE rules SET display_name='edited' WHERE verdict='gray'");
+        $this->access->change(['action' => 'disable_run', 'id' => $run['run_id']]);
+        self::assertSame(['gray'], $this->db->query('SELECT verdict FROM rules WHERE enabled=1')->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    public function testHistorySurvivesEditsAndCommentsKeepRunOwnership(): void
+    {
+        $this->writable();
+        $batch = $this->call('reserve_triage_batch', ['account_id' => 1]);
+        $run = $batch['run_id'];
+        $this->call('submit_triage_batch', ['account_id' => 1, 'run_id' => $run, 'decisions' => [
+            (object) ['message' => $batch['items'][0]['message'], 'verdict' => 'black', 'pattern' => 'a@a.test', 'reason' => 'Spam'],
+            (object) ['message' => $batch['items'][1]['message'], 'reason' => 'Unknown'],
+        ]]);
+        $manager = new ImapCleaner\Storage\RuleManager($this->db, 1);
+        $list = $manager->listing();
+        $rule = $list['items'][0];
+        $id = $rule['id'];
+        $history = $manager->history($id);
+        self::assertSame(['Spam'], array_column($history, 'reason'));
+        self::assertSame('Client', $history[0]['client']);
+        self::assertSame(['Spam','Unknown'], array_column($manager->history($id, $run), 'reason'));
+        self::assertSame([], $manager->history($id, $run + 1));
+        self::assertSame([], (new ImapCleaner\Storage\RuleManager($this->db, 2))->history($id, $run));
+        $manager->change(['action' => 'edit', 'revision' => $list['revision'], 'comment' => 'My note'] + $rule);
+        $this->access->change(['action' => 'disable_run', 'id' => $run]);
+        $list = $manager->listing();
+        self::assertSame(0, $list['items'][0]['enabled']);
+        self::assertSame('My note', $list['items'][0]['comment']);
+        $manager->change(['action' => 'edit', 'revision' => $list['revision'], 'value' => 'different@a.test'] + $list['items'][0]);
+        self::assertSame('a@a.test', $manager->history($id)[0]['pattern']);
+        self::assertSame('Spam', $manager->history($id)[0]['reason']);
+    }
+
+    public function testExpiryManualAndConflict(): void
+    {
+        $this->writable();
+        $a = ['account_id' => 1];
+        $batch = $this->call('reserve_triage_batch', $a);
+        $args = $a + ['run_id' => $batch['run_id'], 'message' => $batch['items'][0]['message'], 'reason' => 'Unclear'];
+        $this->db->query("INSERT INTO rules(account_id,verdict,scope,value) VALUES(1,'white','domain','a.test')");
+        self::assertTrue($this->call('create_rule', $args + ['verdict' => 'black', 'pattern' => 'a@a.test'])['result']['isError']);
+        self::assertTrue($this->call('create_rule', $args + ['verdict' => 'black', 'pattern' => 'x@z.test'])['result']['isError']);
+        self::assertSame(1, $this->call('mark_for_manual_triage', $args)['manual']);
+        $this->db->query("UPDATE mcp_runs SET expires_at='2001-01-01'");
+        $args['message'] = $batch['items'][1]['message'];
+        self::assertTrue($this->call('mark_for_manual_triage', $args)['result']['isError']);
+        self::assertSame(2, $this->call('get_triage_stats', $a)['states']['needs-triage']);
+        self::assertSame('Unclear', (new ReviewTriage($this->db, 1, false))->entries()[1]['reason']);
+        self::assertCount(2, $this->call('reserve_triage_batch', $a)['items']);
+        $this->access->change(['action' => 'revoke', 'id' => 1]);
+        self::assertSame(2, (new ReviewTriage($this->db, 1, false))->counts(3)['needs-triage']);
+    }
+
+    public function testBroadWildcardRequiresBothPermissionAndConfirmation(): void
+    {
+        $this->access->change(['action' => 'toggle', 'enabled' => true]);
+        $this->access->change(['action' => 'create', 'accounts' => [1], 'name' => 'Broad',
+            'permissions' => [1 => ['gray:wildcard','gray:broad','black:wildcard']]]);
+        $batch = $this->call('reserve_triage_batch', ['account_id' => 1]);
+        $args = ['account_id' => 1, 'run_id' => $batch['run_id'], 'message' => $batch['items'][0]['message'],
+            'pattern' => '*.test', 'reason' => 'Fixture'];
+        self::assertTrue($this->call('create_rule', $args + ['verdict' => 'gray'])['result']['isError']);
+        self::assertTrue($this->call('create_rule', $args + ['verdict' => 'black','confirm_broad' => true])['result']['isError']);
+        self::assertSame(3, $this->call('create_rule', $args + ['verdict' => 'gray','confirm_broad' => true])['matched']);
+    }
+
+    public function testSimulation(): void
+    {
+        $this->writable();
+        $this->db->query("UPDATE account_settings SET mode='dry' WHERE account_id=1");
+        $dry = new ImapCleaner\Storage\DryReviews($this->db, 1);
+        $items = [];
+        foreach ([1 => 'a@a.test', 2 => 'b@a.test', 3 => 'c@c.test'] as $uid => $sender) {
+            $this->db->query("INSERT INTO scan_cache(account_id,folder,validity,uid,sender) VALUES(1,'INBOX',42,?,?)", [$uid,$sender]);
+        }
+        $dry->publish('abc', 42, $dry->rulesHash(), [1,2,3]);
+        $context = $dry->context($dry->snapshot());
+        $items[] = ['available' => true, 'message' => $context.':1', 'sender' => 'a@a.test'];
+        $batch = $this->db->transaction(fn () => (new ImapCleaner\Mcp\Triage($this->db, 1, 1))->reserve(['items' => $items, 'next' => null]));
+        $result = $this->call('create_rule', ['account_id' => 1, 'run_id' => $batch['run_id'], 'message' => $context.':1',
+            'pattern' => 'a.test', 'verdict' => 'gray', 'reason' => 'Newsletter']);
+        self::assertSame(2, $result['matched']);
+        self::assertSame(1, $dry->snapshot()['total']);
+        self::assertSame($dry->rulesHash(), $dry->snapshot()['rules_hash']);
+        self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM actions')->fetchColumn());
+    }
+
+    public function testEditKeepsSecretAndRefreshesToolsAndChecks(): void
+    {
+        $secret = $this->grant([1]);
+        $this->access->change(['action' => 'toggle', 'enabled' => true]);
+        $tools = fn () => array_column($this->rpc('tools/list')['result']['tools'], 'name');
+        $edit = function (array $permissions) {
+            $key = $this->access->settings()['keys'][0];
+            $result = $this->access->change(['action' => 'edit', 'name' => 'Updated', 'id' => $key['id'],
+                'revision' => $key['revision'], 'accounts' => array_keys($permissions), 'permissions' => $permissions]);
+            self::assertSame([], $result);
+        };
+        $a = ['account_id' => 1];
+        self::assertCount(7, $tools());
+        $edit([1 => ['manual']]);
+        self::assertContains('mark_for_manual_triage', $tools());
+        self::assertNotContains('create_rule', $tools());
+        $batch = $this->call('reserve_triage_batch', $a);
+        $args = $a + ['run_id' => $batch['run_id'], 'message' => $batch['items'][0]['message'], 'reason' => 'Test'];
+        $edit([1 => ['gray:sender']]);
+        self::assertContains('create_rule', $tools());
+        self::assertNotContains('mark_for_manual_triage', $tools());
+        self::assertTrue($this->call('mark_for_manual_triage', $args)['result']['isError']);
+        self::assertSame(3, $this->call('get_triage_stats', $a)['states']['in-triage']);
+        $edit([1 => ['gray:sender'], 2 => ['manual']]);
+        self::assertCount(11, $tools());
+        self::assertTrue($this->call('mark_for_manual_triage', $args)['result']['isError']);
+        $edit([1 => [], 2 => []]);
+        self::assertCount(7, $tools());
+        self::assertSame(0, $this->call('get_triage_stats', $a)['states']['in-triage']);
+        self::assertTrue($this->call('reserve_triage_batch', $a)['result']['isError']);
+        $edit([2 => ['manual']]);
+        self::assertSame(1, $this->access->authenticate('Bearer '.$secret));
+        self::assertSame('Updated', $this->access->settings()['keys'][0]['name']);
+        self::assertTrue($this->call('get_triage_stats', $a)['result']['isError']);
+        $this->db->query("UPDATE account_settings SET mode='paused' WHERE account_id=2");
+        self::assertSame(['list_accounts'], $tools());
+    }
+
+    public function testStaleAndInvalidEditsDoNotOverwriteGrants(): void
+    {
+        $this->writable();
+        $original = $this->access->settings()['keys'][0];
+        $edit = ['action' => 'edit', 'id' => 1, 'name' => 'Updated', 'accounts' => [2], 'revision' => $original['revision']];
+        try {
+            $this->access->change($edit + ['permissions' => [2 => ['white:broad']]]);
+            self::fail('Invalid wildcard permission accepted');
+        } catch (InvalidArgumentException) {
+            self::assertSame($original, $this->access->settings()['keys'][0]);
+        }
+        $this->access->change($edit);
+        $this->expectException(LogicException::class);
+        $this->access->change($edit);
     }
 
     public function testGrantsAndRevocation(): void

@@ -13,18 +13,19 @@ final readonly class ReviewTriage
     {
     }
 
-    public function version(): int
+    public function version(): string
     {
-        return (int) $this->db->query('SELECT MAX(version) FROM review_triage WHERE account_id=?', [$this->account])->fetchColumn();
+        // A lease can expire while a newer manual entry still holds the maximum version.
+        return $this->db->query("SELECT COALESCE(MAX(version),0)||'-'||COUNT(*) FROM current_triage WHERE account_id=?", [$this->account])->fetchColumn();
     }
 
     private function source(): string
     {
         return $this->dry
-            ? " FROM review_triage t JOIN dry_reviews d ON d.account_id=t.account_id AND d.validity=t.validity
+            ? " FROM current_triage t JOIN dry_reviews d ON d.account_id=t.account_id AND d.validity=t.validity
                 JOIN account_settings a ON a.account_id=t.account_id AND a.mailbox=t.folder AND a.mode='dry'
                 WHERE t.account_id=? AND t.uid IN (SELECT value FROM dry_reviews s, json_each(s.uids) WHERE s.account_id=?1)"
-            : ' FROM review_triage t JOIN reviews r ON r.id=t.review_id WHERE t.account_id=? AND r.decision IS NULL';
+            : ' FROM current_triage t JOIN reviews r ON r.id=t.review_id WHERE t.account_id=? AND r.decision IS NULL';
     }
 
     public function entries(): array
@@ -64,7 +65,7 @@ final readonly class ReviewTriage
                 $key = [$id, null, null, null];
             }
             $current = $this->db->query(
-                'SELECT version FROM review_triage WHERE account_id=? AND review_id IS ? AND folder IS ? AND validity IS ? AND uid IS ?',
+                'SELECT version FROM current_triage WHERE account_id=? AND review_id IS ? AND folder IS ? AND validity IS ? AND uid IS ?',
                 [$this->account, ...$key]
             )->fetchColumn();
             if ((int) $current !== $version) {

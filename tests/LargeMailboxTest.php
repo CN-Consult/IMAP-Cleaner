@@ -129,6 +129,64 @@ final class LargeMailboxTest extends TestCase
         }
     }
 
+    public function testMcpDryRunWithImapPreviews(): void
+    {
+        $password = getenv('IMAP_CLEANER_ENCRYPTION_PASSWORD');
+        putenv('IMAP_CLEANER_ENCRYPTION_PASSWORD=test-only');
+        try {
+            $vault = ImapCleaner\Storage\AccountVault::unlock($this->db, true);
+            $secret = $vault->seal('test-only', json_encode([1, 'localhost', 993, TestMailbox::USER], JSON_THROW_ON_ERROR));
+            $this->db->query('UPDATE account_settings SET secret=?', [$secret]);
+            foreach (['me@a.test', 'news@b.test', 'ads@sub.c.test', 'unknown@d.test'] as $sender) {
+                TestMailbox::deliver($sender, 'Synthetic fixture');
+            }
+            $client = $this->server->open('INBOX', true);
+            try {
+                $uids = $client->unreadUids();
+                $validity = $client->uidValidity;
+                $messages = [];
+                foreach ($uids as $uid) {
+                    $messages[$uid] = (new ImapCleaner\Mail\HeaderParser())->parse($client->readHeader($uid));
+                }
+                $this->cache->save($validity, $messages);
+            } finally {
+                $client->disconnect();
+            }
+            $dry = new ImapCleaner\Storage\DryReviews($this->db, 1);
+            $dry->publish('abc', $validity, $dry->rulesHash(), $uids);
+            $access = new ImapCleaner\Mcp\Access($this->db);
+            $access->change(['action' => 'toggle', 'enabled' => true]);
+            $access->change(['action' => 'create', 'accounts' => [1], 'name' => 'Dry fixture',
+                'permissions' => [1 => ['manual','white:sender','gray:domain','black:wildcard']]]);
+            $server = new ImapCleaner\Mcp\Server(SqliteStore::read($this->path), 1, $this->path);
+            $call = static function (string $name, array $args = []) use ($server): array {
+                $params = (object) ['name' => $name, 'arguments' => (object) (['account_id' => 1] + $args)];
+                $reply = $server->handle((object) ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => $params]);
+                return $reply['result']['structuredContent'] ?? $reply;
+            };
+            $batch = $call('reserve_triage_batch');
+            self::assertCount(4, $batch['items']);
+            $decisions = [];
+            foreach ($batch['items'] as $item) {
+                self::assertSame('Synthetic fixture', $item['subject']);
+                $rule = match ($item['sender']) {
+                    'me@a.test' => ['verdict' => 'white', 'pattern' => 'me@a.test'],
+                    'news@b.test' => ['verdict' => 'gray', 'pattern' => 'b.test'],
+                    'ads@sub.c.test' => ['verdict' => 'black', 'pattern' => '*.c.test'],
+                    default => [],
+                };
+                $decisions[] = (object) ($rule + ['message' => $item['message'], 'reason' => 'Fixture']);
+            }
+            $result = $call('submit_triage_batch', ['run_id' => $batch['run_id'], 'decisions' => $decisions]);
+            self::assertSame(3, $result['matched']);
+            self::assertSame(1, $call('get_triage_stats')['states']['needs-manual-triage']);
+            self::assertSame($uids, $this->candidates());
+            self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM actions')->fetchColumn());
+        } finally {
+            putenv('IMAP_CLEANER_ENCRYPTION_PASSWORD'.($password === false ? '' : '='.$password));
+        }
+    }
+
     public function testLargeDryRun(): void
     {
         $time = time();

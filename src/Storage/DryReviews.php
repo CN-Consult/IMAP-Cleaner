@@ -63,6 +63,14 @@ final readonly class DryReviews
         );
     }
 
+    /** Inside the same write transaction as the matching rule inserts. */
+    public function removeMatches(array $scan, array $ids): void
+    {
+        $uids = $this->db->query('SELECT uids FROM dry_reviews WHERE account_id=? AND revision=?', [$this->account, $scan['revision']])->fetchColumn();
+        $remaining = array_diff(json_decode($uids, true, flags: JSON_THROW_ON_ERROR), $ids);
+        $this->store($scan['settings_revision'], $scan['validity'], $this->rulesHash(), $remaining);
+    }
+
     public function snapshot(): ?array
     {
         return $this->db->query(

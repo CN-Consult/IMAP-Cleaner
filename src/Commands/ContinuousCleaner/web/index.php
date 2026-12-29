@@ -42,7 +42,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                 <a class="nav-link" data-widget="pushmenu" href="#" role="button"><i class="fas fa-bars"></i></a>
             </li>
             <li class="nav-item">
-                <a href="#reviews" class="nav-link rq-link"><i class="fas fa-inbox mr-1"></i> Review queue <span class="badge badge-primary rq-count"></span></a>
+                <a href="#reviews" class="nav-link rq-link"><i class="fas fa-inbox mr-1"></i> Review queue <span class="badge badge-primary rq-count" title="Manual reviews"></span></a>
             </li>
         </ul>
 
@@ -91,7 +91,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                     <li class="nav-item">
                         <a id="reviewNav" href="#reviews" class="nav-link" data-nav-item="reviews">
                             <i class="nav-icon fas fa-inbox"></i>
-                            <p>Review queue <span class="right badge badge-primary rq-count"></span></p>
+                            <p>Review queue <span class="right badge badge-primary rq-count" title="Manual reviews"></span></p>
                         </a>
                     </li>
                     <li class="nav-item">
@@ -250,15 +250,15 @@ scratch. This page gets rid of all links and provides the needed markup only.
                     <small id="ops-connection-date"></small>
                 </div>
             </div>
-            <div class="info-box">
-                <span class="info-box-icon bg-warning elevation-1"><i class="fas fa-inbox"></i></span>
-                <div class="info-box-content">
-                    <span class="info-box-text">Open reviews</span>
+            <a href="#reviews" id="manual-reviews" class="info-box rq-link" data-state="needs-manual-triage">
+                <span class="info-box-icon bg-secondary elevation-1"><i class="fas fa-user-check" aria-hidden="true"></i></span>
+                <span class="info-box-content">
+                    <span class="info-box-text">Manual Reviews</span>
                     <span id="ops-pending" class="info-box-number">—</span>
-                    <small id="ops-queued"></small>
                     <small id="ops-triage"></small>
-                </div>
-            </div>
+                    <small id="ops-queued"></small>
+                </span>
+            </a>
             <div class="info-box">
                 <span class="info-box-icon bg-teal elevation-1"><i class="fas fa-sliders-h"></i></span>
                 <div class="info-box-content">
