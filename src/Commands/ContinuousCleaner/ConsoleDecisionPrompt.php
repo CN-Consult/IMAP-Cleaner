@@ -34,6 +34,7 @@ final readonly class ConsoleDecisionPrompt
             $rule = $decision->newRule;
             $prefix = ucfirst($decision->verdict->value).'list';
             $labels[$key] = match ($rule?->scope) {
+                RuleScope::AddressGlob, RuleScope::DomainGlob => "$prefix pattern $rule->value",
                 RuleScope::Wildcard => "$prefix wildcard domain *.$rule->value".($rule->isBroad() ? ' [Warning: entire public suffix]' : ''),
                 RuleScope::Domain => "$prefix domain $rule->value",
                 RuleScope::Sender => "$prefix sender",

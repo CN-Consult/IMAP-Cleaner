@@ -885,6 +885,14 @@ final class CleanerTest extends TestCase
             self::assertSame(0, array_sum(array_column($list()['items'], 'hits')));
             $upload('broad.domains', '*.com.au');
             self::assertTrue($list()['items'][0]['broad']);
+            $upload('campaign.json', '[{"value":"news@*.digital","scope":"address_glob","verdict":"black","enabled":1},
+                {"value":"*-gurus.de","scope":"domain_glob","verdict":"gray","enabled":1}]');
+            self::assertSame('domain_glob', $list()['items'][0]['scope']);
+            $upload('mail.globs', 'from@*.top');
+            self::assertSame('address_glob', $list()['items'][0]['scope']);
+            $preview = ['action' => 'preview', 'scope' => 'address_glob', 'value' => 'news@*.digital', 'verdict' => 'black'];
+            self::assertTrue(json_decode($this->fetch($api, $cookie, $preview, $token), true)['has_conflicts']);
+            self::assertArrayHasKey('open', json_decode($this->fetch($api, $cookie, ['action' => 'campaigns'], $token), true));
         } finally {
             $worker->stop();
         }

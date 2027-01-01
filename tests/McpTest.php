@@ -127,10 +127,96 @@ final class McpTest extends TestCase
         self::assertTrue($this->call('release_triage_batch', $run)['result']['isError']);
     }
 
+    public function testSpamOnceIsScopedAndDoesNotLearnOrAffectOtherMail(): void
+    {
+        $this->access->change(['action' => 'create', 'accounts' => [1,2], 'name' => 'Client',
+            'permissions' => [1 => ['spam_once'], 2 => ['manual']]]);
+        $this->access->change(['action' => 'toggle', 'enabled' => true]);
+        $tools = array_column($this->rpc('tools/list')['result']['tools'], 'name');
+        self::assertContains('spam_once', $tools);
+        self::assertNotContains('create_rule', $tools);
+        $this->db->query("UPDATE messages SET sender='shared@provider.test'");
+        foreach ([2,1] as $account) {
+            $a = ['account_id' => $account];
+            $batch = $this->call('reserve_triage_batch', $a);
+            $run = $a + ['run_id' => $batch['run_id']];
+            $single = ['message' => $batch['items'][0]['message'], 'reason' => 'One phishing message'];
+            $item = $single + ['action' => 'spam_once'];
+            if ($account === 2) {
+                self::assertTrue($this->call('spam_once', $run + $single)['result']['isError']);
+                self::assertTrue($this->call('submit_triage_batch', $run + ['decisions' => [(object) $item]])['result']['isError']);
+                continue;
+            }
+            $bad = (object) ($item + ['pattern' => 'provider.test', 'verdict' => 'black']);
+            self::assertSame(-32602, $this->call('submit_triage_batch', $run + ['decisions' => [$bad]])['error']['code']);
+            self::assertSame(1, $this->call('spam_once', $run + $single)['spam_once']);
+            self::assertTrue($this->call('spam_once', $run + $single)['result']['isError']);
+            self::assertSame(2, $this->call('get_triage_stats', $a)['open']);
+        }
+        self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM rules')->fetchColumn());
+        self::assertSame(['spam:once'], array_column((new ReviewRepository($this->db, 1))->pendingActions(), 'decision'));
+        self::assertSame([], (new ReviewRepository($this->db, 2))->pendingActions());
+        self::assertSame(1, $this->access->runs()[0]['decisions'][0]['spam_once']);
+    }
+
+    public function testMixedBatchAndAddressGlobPermissions(): void
+    {
+        $this->access->change(['action' => 'create', 'accounts' => [1], 'name' => 'Client',
+            'permissions' => [1 => ['manual','black:address_glob','spam_once']]]);
+        $this->access->change(['action' => 'toggle', 'enabled' => true]);
+        $a = ['account_id' => 1];
+        $this->db->query("UPDATE messages SET sender='news@one.digital' WHERE uid=1");
+        $this->db->query("UPDATE messages SET sender='news@two.digital' WHERE uid=2");
+        $batch = $this->call('reserve_triage_batch', $a);
+        $run = $a + ['run_id' => $batch['run_id']];
+        $decisions = array_map(static fn ($row) => (object) ['message' => $row['message'], 'reason' => 'Example'], $batch['items']);
+        $decisions[0]->verdict = 'black';
+        $decisions[0]->pattern = 'one*.digital';
+        $decisions[1]->action = 'spam_once';
+        $submit = fn () => $this->call('submit_triage_batch', $run + ['decisions' => $decisions]);
+        self::assertTrue($submit()['result']['isError']);
+        $decisions[0]->pattern = 'news@*.digital';
+        self::assertTrue($submit()['result']['isError']);
+        self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM mcp_decisions')->fetchColumn());
+        self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM rules')->fetchColumn());
+        $decisions[0]->pattern = 'news@o*.digital';
+        $result = $submit();
+        self::assertSame(1, $result['spam_once']);
+        self::assertSame(1, $result['manual']);
+        self::assertSame(1, $result['rules_created']);
+        self::assertSame('address_glob', $this->db->query('SELECT scope FROM rules')->fetchColumn());
+    }
+
+    public function testCampaignEvidenceIsScopedAndReadOnly(): void
+    {
+        $this->grant([1]);
+        $this->access->change(['action' => 'toggle', 'enabled' => true]);
+        $a = ['account_id' => 1];
+        $this->db->query("UPDATE messages SET sender='news@shop'||id||'.digital'");
+        $this->db->query("INSERT INTO events(account_id,message_id,kind,verdict,reason)
+            SELECT account_id,id,'classification','black','Fixture' FROM messages");
+        $this->db->query("INSERT INTO rules(account_id,scope,verdict,value)
+            SELECT account_id,'domain','black','shop'||id||'.digital' FROM messages");
+        $changes = $this->db->query('SELECT total_changes()')->fetchColumn();
+        $result = $this->call('find_domain_patterns', $a);
+        foreach (['open','retained'] as $source) {
+            $patterns = array_column($result[$source], null, 'pattern');
+            self::assertSame(3, $patterns['news@*.digital']['distinct_domains']);
+            self::assertSame(3, $patterns['news@*.digital']['messages']);
+        }
+        $preview = $this->call('preview_rule', $a + ['pattern' => 'news@*.digital', 'include_previews' => true]);
+        self::assertSame(3, $preview['retained_matches']);
+        self::assertSame(3, $preview['distinct_domains']);
+        self::assertSame(['Subject 1'], array_values(array_unique(array_column($preview['examples'], 'subject'))));
+        $groups = $this->call('suggest_rule_consolidations', $a)['suggestions'];
+        self::assertSame(3, array_column($groups, 'rule_count', 'pattern')['news@*.digital']);
+        self::assertSame($changes, $this->db->query('SELECT total_changes()')->fetchColumn());
+    }
+
     public function testMultiListRun(): void
     {
         $this->writable();
-        self::assertCount(13, $this->rpc('tools/list')['result']['tools']);
+        self::assertCount(15, $this->rpc('tools/list')['result']['tools']);
         self::assertTrue($this->call('reserve_triage_batch', ['account_id' => 2])['result']['isError']);
         $a = ['account_id' => 1];
         $batch = $this->call('reserve_triage_batch', $a);
@@ -249,7 +335,7 @@ final class McpTest extends TestCase
             self::assertSame([], $result);
         };
         $a = ['account_id' => 1];
-        self::assertCount(7, $tools());
+        self::assertCount(9, $tools());
         $edit([1 => ['manual']]);
         self::assertContains('mark_for_manual_triage', $tools());
         self::assertNotContains('create_rule', $tools());
@@ -261,10 +347,10 @@ final class McpTest extends TestCase
         self::assertTrue($this->call('mark_for_manual_triage', $args)['result']['isError']);
         self::assertSame(3, $this->call('get_triage_stats', $a)['states']['in-triage']);
         $edit([1 => ['gray:sender'], 2 => ['manual']]);
-        self::assertCount(13, $tools());
+        self::assertCount(15, $tools());
         self::assertTrue($this->call('mark_for_manual_triage', $args)['result']['isError']);
         $edit([1 => [], 2 => []]);
-        self::assertCount(7, $tools());
+        self::assertCount(9, $tools());
         self::assertSame(0, $this->call('get_triage_stats', $a)['states']['in-triage']);
         self::assertTrue($this->call('reserve_triage_batch', $a)['result']['isError']);
         $edit([2 => ['manual']]);
@@ -316,7 +402,7 @@ final class McpTest extends TestCase
         $this->access->change(['action' => 'toggle', 'enabled' => true]);
         $a = ['account_id' => 1];
         self::assertSame('2025-11-25', $this->rpc('initialize', ['protocolVersion' => 'future'])['result']['protocolVersion']);
-        self::assertCount(7, $this->rpc('tools/list')['result']['tools']);
+        self::assertCount(9, $this->rpc('tools/list')['result']['tools']);
         self::assertNull($this->server->handle((object) ['jsonrpc' => '2.0', 'method' => 'notifications/initialized']));
         self::assertSame(-32601, $this->rpc('unknown')['error']['code']);
         self::assertSame(-32602, $this->call('create_rule', $a)['error']['code']);

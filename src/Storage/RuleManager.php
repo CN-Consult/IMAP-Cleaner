@@ -4,7 +4,7 @@ namespace ImapCleaner\Storage;
 
 use ImapCleaner\Classification\Classifier;
 use ImapCleaner\Classification\Rule;
-use ImapCleaner\Classification\RuleScope;
+use ImapCleaner\Classification\RuleMatcher;
 use ImapCleaner\Classification\Verdict;
 use ImapCleaner\Mail\MailAddress;
 use InvalidArgumentException;
@@ -32,7 +32,7 @@ final readonly class RuleManager
     public function history(int $id, ?int $run = null): array
     {
         return $this->db->query(
-            "SELECT r.id AS run_id,r.client,r.mode,r.disabled_at,d.created_at,d.verdict,d.pattern,d.reason,d.original_rule_id,
+            "SELECT d.spam_once,r.id AS run_id,r.client,r.mode,r.disabled_at,d.created_at,d.verdict,d.pattern,d.reason,d.original_rule_id,
                     substr(d.message,instr(d.message,':')+1) AS message_id
              FROM rule_sources s JOIN rules rule ON rule.id=s.rule_id
              JOIN mcp_runs r ON r.account_id=rule.account_id AND s.source='mcp:'||r.id
@@ -61,24 +61,44 @@ final readonly class RuleManager
 
     private static function withConflicts(array $rows): array
     {
-        $index = [];
+        $index = $bySuffix = $globs = $globIndex = $positions = $parsed = [];
         foreach ($rows as $i => $row) {
             $rows[$i]['sources'] = json_decode($row['sources'], true, flags: JSON_THROW_ON_ERROR);
             $rows[$i]['conflicts'] = [];
-            $rows[$i]['broad'] = $row['scope'] === 'wildcard' && SqliteRuleRepository::hydrate($row)->isBroad();
+            $isGlob = str_ends_with($row['scope'], '_glob');
+            $rows[$i]['broad'] = ($isGlob || $row['scope'] === 'wildcard') && SqliteRuleRepository::hydrate($row)->isBroad();
             if ($row['enabled']) {
-                $index[$row['scope']][$row['value']][] = $i;
+                $tld = substr(strrchr('.'.$row['value'], '.'), 1);
+                if ($row['scope'] !== 'sender') {
+                    $bySuffix[$tld][$row['verdict']][] = $i;
+                }
+                if ($isGlob) {
+                    $globs[$i] = $tld;
+                    $parsed[$i] = SqliteRuleRepository::hydrate($row);
+                    ($globIndex[$row['verdict']] ??= new RuleMatcher())->add($parsed[$i]);
+                    $positions[spl_object_id($parsed[$i])] = $i;
+                } else {
+                    $index[$row['scope']][$row['value']][] = $i;
+                }
             }
         }
         foreach ($rows as $i => $row) {
-            if (!$row['enabled']) {
+            if (!$row['enabled'] || isset($globs[$i])) {
                 continue;
             }
             $scope = $row['scope'];
             $domain = $row['value'];
             $others = $index[$scope][$domain];
             if ($scope === 'sender') {
-                $domain = (new MailAddress($domain))->domain;
+                $sender = new MailAddress($domain);
+                $domain = $sender->domain;
+                foreach ($globIndex as $verdict => $matcher) {
+                    if ($verdict !== $row['verdict']) {
+                        foreach ($matcher->matches($sender) as $match) {
+                            $others[] = $positions[spl_object_id($match)];
+                        }
+                    }
+                }
                 array_push($others, ...($index['domain'][$domain] ?? []));
             }
             while (($dot = strpos($domain, '.')) !== false) {
@@ -91,6 +111,23 @@ final readonly class RuleManager
                 }
                 $rows[$i]['conflicts'][] = $rows[$j]['id'];
                 $rows[$j]['conflicts'][] = $row['id'];
+            }
+        }
+        foreach ($globs as $i => $tld) {
+            $candidate = $parsed[$i]->glob;
+            foreach ($bySuffix[$tld] as $verdict => $ids) {
+                if ($verdict === $rows[$i]['verdict']) {
+                    continue;
+                }
+                foreach ($ids as $j) {
+                    if (isset($globs[$j]) && $j <= $i) {
+                        continue;
+                    }
+                    if ($candidate->overlaps($parsed[$j] ??= SqliteRuleRepository::hydrate($rows[$j]))) {
+                        $rows[$i]['conflicts'][] = $rows[$j]['id'];
+                        $rows[$j]['conflicts'][] = $rows[$i]['id'];
+                    }
+                }
             }
         }
         return $rows;
@@ -179,13 +216,20 @@ final readonly class RuleManager
         return ['broad' => $rule->isBroad(), 'value' => $rule->value];
     }
 
-    private static function parse(array $data): Rule
+    public static function parse(array $data): Rule
     {
         $verdict = Verdict::tryFrom($data['verdict'] ?? '');
         if (!$verdict || $verdict === Verdict::Review) {
             throw new InvalidArgumentException('Select a list.');
         }
         $value = trim($data['value'] ?? '');
+        if (in_array($data['scope'] ?? '', ['address_glob','domain_glob'], true)) {
+            $rule = Rule::glob($verdict, $value);
+            if ($rule->scope->value !== $data['scope']) {
+                throw new InvalidArgumentException('Choose the correct glob type for this pattern.');
+            }
+            return $rule;
+        }
         return match ($data['scope'] ?? '') {
             'sender' => Rule::sender($verdict, self::address($value)),
             'domain' => str_starts_with($value, '*') ? throw new InvalidArgumentException('Select wildcard for this pattern.') : Rule::domain($verdict, $value),
@@ -324,11 +368,14 @@ final readonly class RuleManager
         } else {
             $reader = match ($ext) {
                 'vcf' => new VcfReader(),
-                'domains', 'list' => new ListReader(),
-                default => throw new InvalidArgumentException('Choose .list, .domains, .vcf or .json.'),
+                'domains', 'list', 'globs' => new ListReader(),
+                default => throw new InvalidArgumentException('Choose .list, .domains, .globs, .vcf or .json.'),
             };
             foreach ($reader->readAddressesFrom($path) as $value => $name) {
                 $scope = $ext === 'domains' ? (str_starts_with($value, '*.') ? 'wildcard' : 'domain') : 'sender';
+                if ($ext === 'globs') {
+                    $scope = str_contains($value, '@') ? 'address_glob' : 'domain_glob';
+                }
                 $rule = self::parse(['verdict' => $data['verdict'] ?? '', 'scope' => $scope, 'value' => $value]);
                 $display = $scope === 'sender' ? self::name(['display_name' => $name]) : '';
                 $entries[] = [$rule, $display, ($ext === 'vcf' ? 'vcf:' : 'import:').$filename];

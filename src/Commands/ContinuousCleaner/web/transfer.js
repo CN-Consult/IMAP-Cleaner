@@ -43,9 +43,9 @@ $(function () {
         el('stats').setAttribute('aria-pressed', String(!rules));
         el('rules').setAttribute('aria-pressed', String(rules));
         el('files').multiple = !rules;
-        el('files').accept = rules ? '.domains,.list,.vcf,.json' : '.json';
+        el('files').accept = rules ? '.domains,.globs,.list,.vcf,.json' : '.json';
         el('verdict').value = '';
-        el('help').textContent = rules ? 'Choose a .domains, .list, .vcf or exported rules JSON file.'
+        el('help').textContent = rules ? 'Choose a .domains, .globs, .list, .vcf or exported rules JSON file.'
             : 'Choose one or more YYYY-MM.json files from the account’s statsDB folder.';
         el('limit').textContent = rules ? 'One file · 2 MB' : 'Up to 240 files · 8 MB total';
         el('policy').textContent = rules ? 'Existing settings are kept. New active rules apply on the next scan.'

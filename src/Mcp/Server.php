@@ -10,8 +10,9 @@ use stdClass;
 final class Server
 {
     public const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
-    private const WRITES = ['release_triage_batch', 'reserve_triage_batch', 'create_rule', 'mark_for_manual_triage', 'submit_triage_batch'];
+    private const WRITES = ['spam_once', 'release_triage_batch', 'reserve_triage_batch', 'create_rule', 'mark_for_manual_triage', 'submit_triage_batch'];
     private const DECISION = [
+        'action' => ['type' => 'string', 'enum' => ['spam_once'], 'description' => 'Only for single-message spam. Omit pattern and verdict.'],
         'message' => ['type' => 'string'],
         'reason' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 500, 'description' => 'Short rationale without mail text or secrets.'],
         'verdict' => ['type' => 'string', 'enum' => ['white', 'gray', 'black'], 'description' => 'white allows, gray sends to graylist, black blocks. Required with pattern.'],
@@ -23,18 +24,22 @@ final class Server
         'release_triage_batch' => ['Release this key’s remaining reservations for one run. Saved decisions and rules stay in place.', ['account_id','run_id'], []],
         'reserve_triage_batch' => ['Reserve up to 50 available needs-triage messages for 15 minutes. Use the returned run_id and message references.', ['account_id'], ['limit','after']],
         'create_rule' => ['Create a permanent allow, graylist or block rule for a reserved message. Check preview_rule first. Applies to all matches, including outside this batch.', ['account_id','run_id','message','pattern','verdict','reason'], ['confirm_broad']],
+        'spam_once' => ['Mark one reserved message as spam without creating a rule. Dry mode saves the choice until activation.', ['account_id','run_id','message','reason'], []],
         'mark_for_manual_triage' => ['Refer a reserved case to a human with a reason.', ['account_id','run_id','message','reason'], []],
-        'submit_triage_batch' => ['Atomic decisions for a reservation. Include pattern and verdict for rules, omit both for manual review. Preview patterns first. Rules affect all matching mail.', ['account_id','run_id','decisions'], []],
+        'submit_triage_batch' => ['Atomic decisions for a reservation. Include pattern and verdict for rules, omit both for manual review or set action=spam_once for one message without a rule. Preview patterns first. Rules affect all matching mail.', ['account_id','run_id','decisions'], []],
         'list_accounts' => ['List accounts granted to this key and their modes.', [], []],
         'get_triage_stats' => ['Count open messages by triage status.', ['account_id'], []],
         'get_triage_batch' => ['Read up to 50 previews, default 20. Defaults to needs-triage. Pass next as after for the same account and state until null.', ['account_id'], ['state','after','limit']],
         'get_message_preview' => ['Read one open message using its message reference from a batch.', ['account_id','message'], []],
         'get_domain_summary' => ['Count open messages for a domain and its subdomains, including the 20 most frequent senders.', ['account_id','domain'], []],
         'get_sender_history' => ['Get open count, current verdict, matching rules in priority order, sources, reasons and up to 20 retained events for an exact sender.', ['account_id','sender'], []],
-        'preview_rule' => ['Count matches across all open statuses for an address, exact domain or *.domain wildcard. Check conflicts for verdict (default black). Only the specified run_id is exempt from reservation conflicts.', ['account_id','pattern'], ['verdict','run_id']],
+        'find_domain_patterns' => ['Discover repeated patterns in open reviews, retained classifications and cached senders separately. Sets may overlap. No mail is changed.', ['account_id'], ['limit']],
+        'suggest_rule_consolidations' => ['Suggest possible groupings of active rules by verdict. Coverage can differ. No changes.', ['account_id'], ['limit']],
+        'preview_rule' => ['Count matches across all open statuses for an address, exact domain or *.domain wildcard or glob (news@*.digital, *-gurus.de). Use include_previews for sample texts. Check conflicts for verdict (default black). Only the specified run_id is exempt from reservation conflicts.', ['account_id','pattern'], ['verdict','run_id','include_previews']],
     ];
     private const FIELDS = [
         ...self::DECISION,
+        'include_previews' => ['type' => 'boolean'],
         'run_id' => ['type' => 'integer', 'minimum' => 1],
         'decisions' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 50, 'items' => [
             'type' => 'object', 'properties' => self::DECISION, 'required' => ['message','reason'], 'additionalProperties' => false,
@@ -61,7 +66,8 @@ final class Server
         }
         $permissions = $account['permissions'];
         return match ($name) {
-            'create_rule' => (bool) array_diff($permissions, ['manual']),
+            'create_rule' => (bool) array_diff($permissions, ['manual','spam_once']),
+            'spam_once' => in_array('spam_once', $permissions, true),
             'mark_for_manual_triage' => in_array('manual', $permissions, true),
             'list_triage_runs', 'release_triage_batch', 'reserve_triage_batch', 'submit_triage_batch' => (bool) $permissions,
             default => true,
@@ -78,6 +84,10 @@ final class Server
                 continue;
             }
             $fields = array_intersect_key(self::FIELDS, array_flip([...$required, ...$optional]));
+            if ($name === 'submit_triage_batch' && !array_any($accounts, static fn ($row) => self::permitted('spam_once', $row))) {
+                unset($fields['decisions']['items']['properties']['action']);
+                $description = str_replace(' or set action=spam_once for one message without a rule', '', $description);
+            }
             $tools[] = [
                 'name' => $name, 'description' => $description,
                 'inputSchema' => ['type' => 'object', 'properties' => (object) $fields, 'required' => $required, 'additionalProperties' => false],
@@ -100,8 +110,16 @@ final class Server
                     return false;
                 }
                 foreach ($value as $item) {
-                    if (!$item instanceof stdClass || array_diff(array_keys((array) $item), array_keys(self::DECISION))
-                        || !$this->valid(isset($item->pattern) ? 'create_rule' : 'mark_for_manual_triage', (array) $item + ['account_id' => 1, 'run_id' => 1])) {
+                    if (!$item instanceof stdClass || array_diff(array_keys((array) $item), array_keys(self::DECISION))) {
+                        return false;
+                    }
+                    $data = (array) $item;
+                    $tool = isset($item->pattern) ? 'create_rule' : 'mark_for_manual_triage';
+                    if (($data['action'] ?? null) === 'spam_once') {
+                        $tool = 'spam_once';
+                        unset($data['action']);
+                    }
+                    if (!$this->valid($tool, $data + ['account_id' => 1, 'run_id' => 1])) {
                         return false;
                     }
                 }
@@ -145,6 +163,9 @@ final class Server
         }
         $queue = new Queue($this->db, $this->account, $row['mode'] === 'dry');
         if (in_array($name, self::WRITES, true)) {
+            if ($name === 'spam_once') {
+                $args['action'] = 'spam_once';
+            }
             $batch = $name === 'reserve_triage_batch' ? $queue->batch($args, false) : null;
             $db = SqliteStore::open($this->path);
             return $db->transaction(function () use ($db, $args, $batch) {
@@ -159,7 +180,9 @@ final class Server
             'get_message_preview' => $queue->batch($args, true),
             'get_domain_summary' => $queue->summary($args['domain']),
             'get_sender_history' => $queue->history($args['sender']),
-            'preview_rule' => $queue->previewRule($args['pattern'], $args['verdict'] ?? 'black', $args['run_id'] ?? null),
+            'find_domain_patterns' => $queue->campaigns($args['limit'] ?? 20),
+            'suggest_rule_consolidations' => $queue->consolidations($args['limit'] ?? 20),
+            'preview_rule' => $queue->previewRule($args['pattern'], $args['verdict'] ?? 'black', $args['run_id'] ?? null, $args['include_previews'] ?? false),
         };
     }
 

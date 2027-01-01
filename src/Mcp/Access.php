@@ -80,7 +80,7 @@ final readonly class Access
         )->fetchAll();
         foreach ($runs as &$run) {
             $run['decisions'] = $this->db->query(
-                'SELECT message,reason,pattern,verdict,rule_id FROM mcp_decisions WHERE run_id=? ORDER BY rowid',
+                'SELECT message,reason,pattern,verdict,rule_id,spam_once FROM mcp_decisions WHERE run_id=? ORDER BY rowid',
                 [$run['id']]
             )->fetchAll();
         }
@@ -136,8 +136,8 @@ final readonly class Access
                 $permissions = $input['permissions'][$id] ?? [];
                 if (!is_array($permissions) || !array_is_list($permissions)
                     || array_any($permissions, static fn ($value) => !is_string($value)
-                        || !preg_match('/^(manual|(white|gray|black):(sender|domain|wildcard|broad))$/D', $value)
-                        || (str_ends_with($value, ':broad') && !in_array(str_replace(':broad', ':wildcard', $value), $permissions, true)))) {
+                        || !preg_match('/^(manual|spam_once|(white|gray|black):(sender|domain|wildcard|domain_glob|address_glob|broad))$/D', $value)
+                        || (str_ends_with($value, ':broad') && !array_intersect($permissions, array_map(static fn ($type) => str_replace(':broad', ':'.$type, $value), ['wildcard','domain_glob','address_glob']))))) {
                     throw new InvalidArgumentException('Invalid permissions.');
                 }
                 $this->db->query(

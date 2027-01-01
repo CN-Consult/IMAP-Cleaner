@@ -281,16 +281,25 @@ neuen Regeln lassen sich deaktivieren, ohne bestehende Regeln zu verändern.
 freigeben, Konflikte vorab erkennen und Einstufungen nachvollziehen.
 Konten und Schlüssel bleiben getrennt. Vorschauen ändern den Lesestatus nicht.
 
-### 18. Domain-Globs und Spamkampagnen · v2.0.0-beta.17
+### 18. Kampagnen, Glob-Regeln und Einzelentscheidungen · v2.0.0-beta.17
 
-- Domain-Globs als eigenen Regeltyp in Worker, Weboberfläche, Import,
-  Export und MCP unterstützen und eigene MCP-Rechte vergeben.
-- Wiederkehrende Domainmuster mit `find_domain_patterns` vorschlagen und
-  die betroffenen Domains und Nachrichten vorab anzeigen.
-- Die Geschwindigkeit mit großen Postfächern und Regellisten testen.
+- Domain- und Adress-Globs mit `*` und `?` pro Domainlabel oder
+  lokalem Adressteil in SQLite, Worker, Web-UI, JSON-Import und -Export
+  sowie MCP unterstützen. Bestehende Wildcards behalten ihre Bedeutung.
+- Vorschau mit Konflikten, Beispielen, betroffenen Absendern und Domains
+  sowie verfügbaren historischen Treffern erweitern.
+- Kampagnen in der Web-UI und über `find_domain_patterns` prüfen.
+  `suggest_rule_consolidations` schlägt mögliche Zusammenfassungen vor.
+  Bestehende Regeln werden dabei weder geändert noch gelöscht.
+- MCP-Rechte je Konto und Liste für beide Glob-Typen ergänzen.
+  Ein separates Recht für `spam_once` erlaubt Einzelentscheidungen
+  und gemischte Batches mit Begründung ohne dauerhafte Regel.
+- Migration, Trefferpriorität, Konflikte, Berechtigungen, Dry Mode,
+  Quarantäne und Geschwindigkeit mit großen Datenmengen testen.
 
-**Abnahme** — Ein vorgeschlagenes Muster lässt sich prüfen und als Regel
-speichern. Bestehende Wildcards behalten ihre bisherige Bedeutung.
+**Abnahme** — Muster lassen sich prüfen und als Regel speichern.
+Spam once wirkt nur auf die reservierte Mail. Im Dry Mode bleibt das
+Postfach unverändert. Bestehende Schlüssel erhalten keine neuen Schreibrechte.
 
 ### 19. Automatische Tests mit GitHub Actions
 

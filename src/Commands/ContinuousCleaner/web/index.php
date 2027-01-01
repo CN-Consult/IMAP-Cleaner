@@ -100,6 +100,12 @@ scratch. This page gets rid of all links and provides the needed markup only.
                             <p>Rules</p>
                         </a>
                     </li>
+                    <li class="nav-item">
+                        <a id="campaignsNav" href="#campaigns" class="nav-link" data-nav-item="rules">
+                            <i class="nav-icon fas fa-project-diagram"></i>
+                            <p>Campaigns</p>
+                        </a>
+                    </li>
                     <?php foreach ($status->accounts ?? [] as $account) : ?>
                     <li class="nav-item menu-open" data-stats-account="<?= (int) $account->id ?>" data-label="<?= htmlspecialchars($account->accountName.' · '.$account->email) ?>">
                         <a href="#" class="nav-link">

@@ -115,7 +115,7 @@ final class MailboxScanner
                 if (!$this->dryRun) {
                     if ($verdict !== Verdict::Allow || !isset($recorded[$uid])) {
                         $rule = $message && !$override ? $decisions->matchingRule($message->sender) : null;
-                        $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target, $rule, $choice, $override !== null);
+                        $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target, $rule, $choice, $override !== null, $override ? $this->cache->decisionRun($client->uidValidity, $uid) : null);
                     }
                     if (!$override && $verdict === Verdict::Allow && $message) {
                         $this->allowed[$uid] = $message->sender;

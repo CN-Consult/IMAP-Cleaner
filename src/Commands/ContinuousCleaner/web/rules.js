@@ -2,7 +2,7 @@ $(function () {
     if (document.body.dataset.empty === '1') return;
     const field = name => document.getElementById('rl-' + name);
     const lists = {white: 'Allow', gray: 'Graylist', black: 'Block'};
-    const types = {sender: 'Sender', domain: 'Exact domain', wildcard: 'Wildcard'};
+    const types = {sender: 'Sender', domain: 'Exact domain', wildcard: 'Wildcard', domain_glob: 'Domain glob', address_glob: 'Address glob'};
     const icons = {white: 'check', gray: 'filter', black: 'ban'};
     const pattern = row => (row.scope === 'wildcard' ? '*.' : '') + row.value;
     const source = value => ({cli:'CLI', web:'Web'}[value] || value.replace(':', ': '));
@@ -133,6 +133,7 @@ $(function () {
             field('export').disabled = !data.items.length;
             if (changed || !background) field('result').hidden = true;
             render();
+            if (campaignMode) await loadCampaigns();
         } catch (error) {
             if (id !== requestId) return;
             if (snapshot) showAccount(field('account'), field('worker'), snapshot);
@@ -175,11 +176,121 @@ $(function () {
     };
     field('address').oninput = () => field('result').hidden = true;
 
+    let campaignMode = false, campaignData, campaignVersion = 0, previewVersion = 0;
+
+    function resetPreview() {
+        ++previewVersion;
+        field('preview-result').hidden = true;
+        field('preview').disabled = false;
+    }
+
+    async function previewRule() {
+        const version = ++previewVersion;
+        const panel = field('preview-result');
+        const verdict = field('verdict').value;
+        panel.hidden = false;
+        if (!verdict) {
+            panel.textContent = 'Choose a list to check conflicts.';
+            return;
+        }
+        panel.textContent = 'Checking matches…';
+        field('preview').disabled = true;
+        try {
+            const data = await api({action:'preview', scope:field('scope').value, value:field('value').value, verdict},
+                Number(field('target').value));
+            if (version !== previewVersion) return;
+            panel.replaceChildren(element('strong', data.matches + ' open · ' + data.distinct_senders + ' senders · ' +
+                data.distinct_domains + ' domains'), element('div', data.retained_matches + ' retained classifications'));
+            const conflicts = data.conflicts;
+            const rules = conflicts.rules.filter(rule => rule.id !== editing?.id);
+            if (rules.length || conflicts.manual || conflicts.other_reservations) {
+                panel.append(element('div', rules.length + ' rule conflicts · ' + conflicts.manual +
+                    ' manual · ' + conflicts.other_reservations + ' reserved', 'rl-conflict'));
+                for (const rule of rules.slice(0, 10)) panel.append(element('div', rule.type + ' · ' + lists[rule.verdict] + ' · ' + rule.pattern));
+            }
+            for (const sample of data.examples) {
+                const details = element('details', null);
+                details.append(element('summary', sample.sender), element('strong', sample.subject || '(No subject)'),
+                    element('div', sample.preview || 'No text preview available.'));
+                panel.append(details);
+            }
+        } catch (error) {
+            if (version === previewVersion) panel.textContent = error.message;
+        } finally {
+            if (version === previewVersion) field('preview').disabled = false;
+        }
+    }
+
+    function renderCampaigns() {
+        if (!campaignData || campaignData.account !== snapshot.account) return;
+        const source = field('source').value;
+        const entries = campaignData[source];
+        const panel = field('suggestions');
+        panel.replaceChildren();
+        field('explanation').textContent = {
+            open:'Patterns across open reviews, including manual and reserved cases. Review examples before saving a rule.',
+            cached:'Unread senders from the last scan, including messages already covered by rules. Counts may overlap other views.',
+            retained:'Distinct messages in retained classification events. Earlier mail may no longer be available.',
+            suggestions:'Potential overlaps only. A replacement can widen or narrow coverage. Existing rules stay unchanged.'
+        }[source];
+        if (!entries.length) panel.append(element('div', 'No repeated patterns found in this selection.', 'text-center p-4 rq-sub'));
+        for (const item of entries) {
+            const row = element('article', null, 'rl-campaign');
+            const title = element('div', null);
+            title.append(element('strong', item.pattern), element('small', types[item.scope] +
+                (item.verdict ? ' · ' + lists[item.verdict] : ''), 'rq-sub d-block'));
+            const examples = element('div', item.examples.slice(0, 3).join(' · '), 'rq-sub');
+            const counts = element('div', item.rule_count ? item.rule_count + ' existing rules'
+                : item.messages + ' messages · ' + item.distinct_domains + ' domains · ' + item.distinct_senders + ' senders');
+            if (item.rule_ids) {
+                const details = element('details', null);
+                details.append(element('summary', 'Related rules'));
+                for (const id of item.rule_ids) {
+                    const rule = rowsById.get(id);
+                    if (rule) details.append(element('div', describe(rule)));
+                }
+                examples.append(details);
+            }
+            const review = button('Review', null, () => {
+                openDialog('create');
+                field('scope').value = item.scope;
+                field('value').value = item.pattern;
+                field('verdict').value = item.verdict || 'black';
+                updateType();
+                previewRule();
+            }, 'btn rl-light');
+            review.disabled = !snapshot.writable;
+            row.append(title, examples, counts, review);
+            panel.append(row);
+        }
+    }
+
+    async function loadCampaigns() {
+        const version = ++campaignVersion;
+        campaignData = null;
+        field('suggestions').textContent = 'Looking for repeated patterns…';
+        try {
+            const data = await api({action:'campaigns'});
+            if (version !== campaignVersion || data.account !== snapshot?.account) return;
+            campaignData = data;
+            renderCampaigns();
+        } catch (error) {
+            if (version === campaignVersion) field('suggestions').textContent = error.message;
+        }
+    }
+
+    field('source').onchange = renderCampaigns;
+    field('rescan').onclick = () => load();
+    field('preview').onclick = previewRule;
+    for (const name of ['scope','target','value','verdict']) field(name).addEventListener('input', resetPreview);
+
     function updateType() {
         const type = field('scope').value;
-        field('value').placeholder = {sender:'sender@example.com', domain:'example.com', wildcard:'*.example.com'}[type];
+        field('value').placeholder = {sender:'sender@example.com', domain:'example.com', wildcard:'*.example.com', domain_glob:'*-gurus.de', address_glob:'news@*.digital'}[type];
         field('hint').textContent = {
-            sender:'Only this address.',
+            sender:'Only this address. For placeholders select Address glob.',
+            domain_glob:'* matches zero or more characters, ? matches one. Neither crosses a dot. Keep the final label fixed.',
+            address_glob:'Use * or ? within the local part or a domain label. Local parts are case-sensitive. news@*.digital excludes deeper subdomains.',
             domain:'Matches this domain without its subdomains.',
             wildcard:'Matches subdomains only. A public suffix such as *.co.uk can include unrelated organizations.'
         }[type];
@@ -212,7 +323,7 @@ $(function () {
                 if (run && decision.original_rule_id === row.id) entry.classList.add('rl-selected');
                 const time = new Date(decision.created_at.replace(' ', 'T') + 'Z').toLocaleString();
                 const context = run ? '' : decision.client + ' · Run #' + decision.run_id + ' · ';
-                const rule = decision.pattern ? lists[decision.verdict] + ' · ' + decision.pattern : 'Manual review';
+                const rule = decision.pattern ? lists[decision.verdict] + ' · ' + decision.pattern : decision.spam_once ? 'Spam once' : 'Manual review';
                 entry.append(element('small', context + time + ' · Message #' + decision.message_id),
                     element('strong', rule), element('div', decision.reason));
                 if (run && decision.original_rule_id !== row.id) others.push(entry);
@@ -233,6 +344,7 @@ $(function () {
 
     function openDialog(mode, row = null, run = null) {
         if (!snapshot) return;
+        resetPreview();
         action = mode;
         editing = row;
         revision = snapshot.revision;
@@ -243,7 +355,7 @@ $(function () {
         field('form').reset();
         showAccount(field('target'), field('target-note'), snapshot, !!row);
         field('title').textContent = titles[mode];
-        field('fields').hidden = !changing;
+        field('preview').hidden = field('fields').hidden = !changing;
         field('commentbox').hidden = !changing;
         field('comment').value = row?.comment || '';
         field('history').hidden = true;
@@ -304,9 +416,9 @@ $(function () {
                 if (data instanceof FormData) data.set('revision', destination.revision);
                 else data.revision = destination.revision;
             }
-            if (['create','edit'].includes(action) && data.scope === 'wildcard') {
+            if (['create','edit'].includes(action) && ['wildcard','domain_glob','address_glob'].includes(data.scope)) {
                 const check = await api({...data, action:'inspect'}, target);
-                if (check.broad && !confirm('*.' + check.value + ' covers every subdomain of this public suffix, including unrelated organizations. Save this rule?')) return;
+                if (check.broad && !confirm('This broad pattern can include unrelated organizations. Save this rule?')) return;
             }
             const result = await api(data, target);
             dialog.close();
@@ -319,7 +431,7 @@ $(function () {
             }
             if (target !== snapshot.account) field('address').value = '';
             await load(false, target);
-            if (field('address').value.trim()) field('test').requestSubmit();
+            if (!campaignMode && field('address').value.trim()) field('test').requestSubmit();
         } catch (error) {
             field('error').textContent = error.message;
             field('error').hidden = false;
@@ -340,6 +452,9 @@ $(function () {
     };
     field('account').onchange = async () => {
         const target = Number(field('account').value);
+        ++campaignVersion;
+        campaignData = null;
+        field('suggestions').replaceChildren();
         field('account').disabled = true;
         feedback('');
         page = 0;
@@ -366,7 +481,14 @@ $(function () {
     field('prev').onclick = () => { page--; render(); };
     field('next').onclick = () => { page++; render(); };
     for (const key of ['search','type','list','status']) field(key).oninput = () => { page = 0; render(); };
-    $('#rulesNav').on('click', () => {
+    $('#rulesNav, #campaignsNav').on('click', function () {
+        campaignMode = this.id === 'campaignsNav';
+        field('heading').textContent = campaignMode ? 'Campaigns' : 'Rules';
+        for (const id of ['library','tester','import','export','count']) field(id).hidden = campaignMode;
+        field('campaigns').hidden = !campaignMode;
+        field('suggestions').replaceChildren();
+        campaignData = null;
+        ++campaignVersion;
         if (window.innerWidth < 992) $('body').removeClass('sidebar-open').addClass('sidebar-closed sidebar-collapse');
         feedback('');
         if (dashboardTarget && snapshot && dashboardTarget !== snapshot.account) {
@@ -379,5 +501,6 @@ $(function () {
     window.setInterval(() => {
         if (!document.hidden && !dialog.open && !field('test').inert && $('#rulesNav').hasClass('active')) load(true);
     }, 20000);
+    if (location.hash === '#campaigns') $('#campaignsNav').trigger('click');
     if (location.hash === '#rules') $('#rulesNav').trigger('click');
 });

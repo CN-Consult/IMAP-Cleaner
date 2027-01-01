@@ -263,7 +263,7 @@ final class LargeMailboxTest extends TestCase
             $vault = ImapCleaner\Storage\AccountVault::unlock($this->db, true);
             $secret = $vault->seal('test-only', json_encode([1, 'localhost', 993, TestMailbox::USER], JSON_THROW_ON_ERROR));
             $this->db->query('UPDATE account_settings SET secret=?', [$secret]);
-            foreach (['me@a.test', 'news@b.test', 'ads@sub.c.test', 'unknown@d.test'] as $sender) {
+            foreach (['me@a.test', 'news@b.test', 'ads@sub.c.test', 'unknown@d.test', 'random@provider.test'] as $sender) {
                 TestMailbox::deliver($sender, "Synthetic fixture\r\nX-Spam-Flag: YES\r\nX-Spam-Flag: YES\r\nAuthentication-Results: mx.test; spf=pass; dkim=none; dmarc=fail");
             }
             $client = $this->server->open('INBOX', true);
@@ -283,7 +283,7 @@ final class LargeMailboxTest extends TestCase
             $access = new ImapCleaner\Mcp\Access($this->db);
             $access->change(['action' => 'toggle', 'enabled' => true]);
             $access->change(['action' => 'create', 'accounts' => [1], 'name' => 'Dry fixture',
-                'permissions' => [1 => ['manual','white:sender','gray:domain','black:wildcard']]]);
+                'permissions' => [1 => ['manual','white:sender','gray:domain','black:wildcard','spam_once']]]);
             $server = new ImapCleaner\Mcp\Server(SqliteStore::read($this->path), 1, $this->path);
             $call = static function (string $name, array $args = []) use ($server): array {
                 $params = (object) ['name' => $name, 'arguments' => (object) (['account_id' => 1] + $args)];
@@ -291,7 +291,7 @@ final class LargeMailboxTest extends TestCase
                 return $reply['result']['structuredContent'] ?? $reply;
             };
             $batch = $call('reserve_triage_batch');
-            self::assertCount(4, $batch['items']);
+            self::assertCount(5, $batch['items']);
             $decisions = [];
             foreach ($batch['items'] as $item) {
                 self::assertSame('Synthetic fixture', $item['subject']);
@@ -300,12 +300,16 @@ final class LargeMailboxTest extends TestCase
                 $rule = match ($item['sender']) {
                     'me@a.test' => ['verdict' => 'white', 'pattern' => 'me@a.test'],
                     'news@b.test' => ['verdict' => 'gray', 'pattern' => 'b.test'],
+                    'random@provider.test' => ['action' => 'spam_once'],
                     'ads@sub.c.test' => ['verdict' => 'black', 'pattern' => '*.c.test'],
                     default => [],
                 };
                 $decisions[] = (object) ($rule + ['message' => $item['message'], 'reason' => 'Fixture']);
             }
             $result = $call('submit_triage_batch', ['run_id' => $batch['run_id'], 'decisions' => $decisions]);
+            self::assertSame(1, $result['spam_once']);
+            self::assertSame(3, $result['rules_created']);
+            self::assertSame('black', $this->db->query("SELECT once_verdict FROM scan_cache WHERE sender='random@provider.test'")->fetchColumn());
             self::assertSame(3, $result['matched']);
             self::assertSame(1, $call('get_triage_stats')['states']['needs-manual-triage']);
             self::assertSame($uids, $this->candidates());

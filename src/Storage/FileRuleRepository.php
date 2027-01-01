@@ -44,7 +44,7 @@ final class FileRuleRepository implements RuleRepository
             foreach ($files as $file) {
                 $extension = pathinfo($file, PATHINFO_EXTENSION);
                 $reader = match ($extension) {
-                    'domains', 'list' => $lines,
+                    'domains', 'list', 'globs' => $lines,
                     'vcf' => $contacts,
                     default => null,
                 };
@@ -53,7 +53,9 @@ final class FileRuleRepository implements RuleRepository
                 }
                 foreach ($reader->readAddressesFrom($file) as $entry => $name) {
                     try {
-                        if ($extension === 'domains') {
+                        if ($extension === 'globs') {
+                            $rule = Rule::glob($verdict, $entry);
+                        } elseif ($extension === 'domains') {
                             if (!str_starts_with($entry, '@') && !str_starts_with($entry, '*')) {
                                 continue;
                             }
@@ -83,6 +85,7 @@ final class FileRuleRepository implements RuleRepository
         [$suffix, $value] = match ($rule->scope) {
             RuleScope::Sender => ['list', $rule->value.'='.$name],
             RuleScope::Domain => ['domains', '@'.$rule->value],
+            RuleScope::AddressGlob, RuleScope::DomainGlob => ['globs', $rule->value],
             RuleScope::Wildcard => ['domains', '*.'.$rule->value],
         };
         $line = "\n".$value;

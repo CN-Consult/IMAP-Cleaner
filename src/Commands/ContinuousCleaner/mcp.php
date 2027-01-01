@@ -27,7 +27,7 @@
                 <label for="mc-name">Key name</label>
                 <input class="form-control mb-3" id="mc-name" maxlength="60" placeholder="e.g. Codex on MacBook" required>
                 <fieldset><legend>Allow access to</legend><div id="mc-options"></div></fieldset>
-                <p class="rq-sub">Rules persist in dry mode. On active accounts the worker moves matching mail. Broad wildcards can cover entire public suffixes.</p>
+                <p class="rq-sub">Spam once affects only the reserved message. Decisions persist in dry mode. On active accounts the worker moves matching mail. Broad wildcards can cover entire public suffixes.</p>
                 <div class="text-right">
                     <button class="btn btn-light" type="button" id="mc-cancel">Cancel</button>
                     <button id="mc-save" class="btn btn-primary" type="submit">Generate key</button>

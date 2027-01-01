@@ -3,6 +3,7 @@
 namespace ImapCleaner\Storage;
 
 use ImapCleaner\Classification\RuleMatcher;
+use ImapCleaner\Classification\Verdict;
 use ImapCleaner\Decision\Decision;
 use ImapCleaner\Imap\ImapFailure;
 use ImapCleaner\Imap\ImapServer;
@@ -174,18 +175,31 @@ final readonly class DryReviews
         ];
     }
 
+    /** The caller validates queue membership and removes matches in the same transaction. */
+    public function saveSingle(int $uid, int $validity, Verdict $verdict, ?int $run = null): void
+    {
+        $key = [$this->account, $validity, $uid];
+        if (!$this->db->query(
+            "UPDATE scan_cache SET once_verdict=?,once_run=? WHERE account_id=? AND validity=? AND uid=? AND once_verdict IS NULL
+             AND folder=(SELECT mailbox FROM account_settings WHERE account_id=scan_cache.account_id AND mode='dry')",
+            [$verdict->value, $run, ...$key]
+        )->rowCount()) {
+            throw new LogicException('Simulation changed.');
+        }
+        $this->db->query(
+            'DELETE FROM review_triage WHERE account_id=? AND validity=? AND uid=?
+             AND folder=(SELECT mailbox FROM account_settings WHERE account_id=review_triage.account_id)',
+            $key
+        );
+    }
+
     public function decide(int $uid, string $revision, string $choice, ?ReviewImpact $impact = null): int
     {
         return $this->db->transaction(function () use ($uid, $revision, $choice, $impact) {
             $row = $this->message($uid, $revision, $impact?->context);
             if ($single = Decision::single($choice)) {
                 $impact?->check([$uid]);
-                $key = [$this->account, $row['mailbox'], $row['validity'], $uid];
-                $this->db->query(
-                    'UPDATE scan_cache SET once_verdict=? WHERE account_id=? AND folder=? AND validity=? AND uid=?',
-                    [$single->value, ...$key]
-                );
-                $this->db->query('DELETE FROM review_triage WHERE account_id=? AND folder=? AND validity=? AND uid=?', $key);
+                $this->saveSingle($uid, $row['validity'], $single);
                 $this->removeMatches($row, [$uid]);
                 return 1;
             }

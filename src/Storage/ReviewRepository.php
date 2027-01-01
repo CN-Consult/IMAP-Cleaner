@@ -148,6 +148,15 @@ final readonly class ReviewRepository
         });
     }
 
+    /** Already validated and reserved in the MCP submission transaction. */
+    public function spamOnce(int $id, int $run): void
+    {
+        if (!$this->detail($id)) {
+            throw new LogicException('Review no longer available.');
+        }
+        $this->close($id, 'spam:once', "MCP #$run · Spam once", Verdict::Spam);
+    }
+
     private function close(int $id, string $choice, string $reason, ?Verdict $verdict = null, ?Rule $rule = null): void
     {
         $message = $this->db->query('SELECT message_id FROM reviews WHERE id=?', [$id])->fetchColumn();

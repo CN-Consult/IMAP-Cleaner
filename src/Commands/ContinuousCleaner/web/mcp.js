@@ -37,6 +37,7 @@ $(function () {
         account.className = 'mc-account';
         rights.hidden = true;
         account.onchange = () => { rights.hidden = !account.checked; };
+        check(rights, 'Spam once', 'spam_once');
         check(rights, 'Refer to manual triage', 'manual');
         for (const [verdict, title] of Object.entries(lists)) {
             const row = text('div', '', 'mc-scopes');
@@ -44,11 +45,13 @@ $(function () {
             check(row, 'Sender', verdict + ':sender');
             check(row, 'Domain', verdict + ':domain');
             const wildcard = check(row, 'Wildcard', verdict + ':wildcard');
+            const domainGlob = check(row, 'Domain glob', verdict + ':domain_glob');
+            const addressGlob = check(row, 'Address glob', verdict + ':address_glob');
             const broad = check(row, 'Broad', verdict + ':broad');
             broad.disabled = true;
-            wildcard.onchange = () => {
-                if (!wildcard.checked) broad.checked = false;
-                broad.disabled = !wildcard.checked;
+            wildcard.onchange = domainGlob.onchange = addressGlob.onchange = () => {
+                broad.disabled = !(wildcard.checked || domainGlob.checked || addressGlob.checked);
+                if (broad.disabled) broad.checked = false;
             };
             rights.append(row);
         }
@@ -66,13 +69,14 @@ $(function () {
             const panel = text('details', '', 'mc-run');
             const count = new Set(run.decisions.filter(d => d.pattern).map(d => d.pattern)).size;
             const active = new Set(run.decisions.map(d => d.rule_id).filter(Boolean)).size;
-            const manual = run.decisions.filter(d => !d.pattern).length;
+            const manual = run.decisions.filter(d => !d.pattern && !d.spam_once).length;
+            const once = run.decisions.filter(d => d.spam_once).length;
             const summary = text('summary', '#' + run.id + ' · ' + run.account + ' · ' + run.mode + ' · ' + run.client + ' · ' + run.created_at + ' UTC');
-            summary.append(text('span', run.reserved + ' reserved · ' + count + ' rules · ' + run.matched + ' matches · ' + manual + ' manual' + (run.disabled_at ? ' · Disabled' : ''), 'rq-sub d-block'));
+            summary.append(text('span', run.reserved + ' reserved · ' + count + ' rules · ' + run.matched + ' matches · ' + manual + ' manual · ' + once + ' spam once' + (run.disabled_at ? ' · Disabled' : ''), 'rq-sub d-block'));
             panel.append(summary);
             for (const d of run.decisions) {
                 const entry = text('div', '', 'mc-entry');
-                entry.append(text('strong', '#' + d.message.split(':').pop() + ' · ' + (d.pattern ? lists[d.verdict] + ' · ' + d.pattern : 'Manual review')), text('div', d.reason, 'text-muted'));
+                entry.append(text('strong', '#' + d.message.split(':').pop() + ' · ' + (d.pattern ? lists[d.verdict] + ' · ' + d.pattern : d.spam_once ? 'Spam once' : 'Manual review')), text('div', d.reason, 'text-muted'));
                 panel.append(entry);
             }
             if (!run.disabled_at && (active || Date.parse(run.expires_at.replace(' ', 'T') + 'Z') > Date.now())) {

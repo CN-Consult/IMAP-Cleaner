@@ -78,7 +78,7 @@ final readonly class Triage
     {
         $pattern = $decision['pattern'];
         $verdict = Verdict::from($decision['verdict']);
-        $rule = str_contains($pattern, '@') ? Rule::sender($verdict, new MailAddress($pattern)) : Rule::domain($verdict, $pattern);
+        $rule = Rule::pattern($verdict, $pattern);
         $permission = $verdict->value.':';
         $match = new RuleMatcher();
         $match->add($rule);
@@ -98,7 +98,7 @@ final readonly class Triage
         }
         $repository = new SqliteRuleRepository($this->db, $this->account);
         $matcher = new RuleMatcher();
-        $rules = $manual = $seen = [];
+        $rules = $manual = $seen = $once = [];
         foreach ($decisions as $decision) {
             $ref = $decision['message'];
             $row = $this->rows[$ref] ?? null;
@@ -112,7 +112,13 @@ final readonly class Triage
             }
             $pattern = $decision['pattern'] ?? null;
             $ruleId = null;
-            if ($pattern === null) {
+            $single = ($decision['action'] ?? null) === 'spam_once';
+            if ($single) {
+                if ($pattern !== null || isset($decision['verdict']) || !in_array('spam_once', $this->permissions, true)) {
+                    throw new TriageException('Spam once requires a separate permission and no rule.');
+                }
+                $once[$row['id']] = true;
+            } elseif ($pattern === null) {
                 if (!in_array('manual', $this->permissions, true)) {
                     throw new TriageException('Manual triage permission required.');
                 }
@@ -130,7 +136,7 @@ final readonly class Triage
                 }
                 $ruleId = $rules[$identity];
             }
-            $this->db->query('INSERT INTO mcp_decisions(run_id,message,reason,pattern,rule_id,original_rule_id,verdict) VALUES(?,?,?,?,?,?,?)', [$run, $ref, $reason, $pattern, $ruleId, $ruleId, $decision['verdict'] ?? null]);
+            $this->db->query('INSERT INTO mcp_decisions(run_id,message,reason,pattern,rule_id,original_rule_id,verdict,spam_once) VALUES(?,?,?,?,?,?,?,?)', [$run, $ref, $reason, $pattern, $ruleId, $ruleId, $single ? 'black' : ($decision['verdict'] ?? null), (int) $single]);
         }
         $affected = [];
         if ($rules) {
@@ -144,22 +150,34 @@ final readonly class Triage
                 if (!$row['sender'] || !$matcher->match(new MailAddress($row['sender']))) {
                     continue;
                 }
-                if (isset($manual[$ref]) || ($row['state'] !== 'needs-triage' && $row['run_id'] !== $run)) {
-                    throw new TriageException('Pattern includes a manual or separately reserved case.');
+                if (isset($once[$row['id']]) || isset($manual[$ref]) || ($row['state'] !== 'needs-triage' && $row['run_id'] !== $run)) {
+                    throw new TriageException('Pattern includes a single-message, manual or separately reserved case.');
                 }
                 $affected[$row['id']] = true;
             }
+        }
+        if ($once || $affected) {
             if ($this->queue->scan) {
-                (new DryReviews($this->db, $this->account))->removeMatches($this->queue->scan, array_keys($affected));
+                $dry = new DryReviews($this->db, $this->account);
+                foreach ($once as $uid => $_) {
+                    $dry->saveSingle($uid, $this->queue->scan['validity'], Verdict::Spam, $run);
+                }
+                $dry->removeMatches($this->queue->scan, array_keys($affected + $once));
                 $this->db->query('DELETE FROM review_triage WHERE run_id=? AND uid IN (SELECT value FROM json_each(?))', [$run, json_encode(array_keys($affected), JSON_THROW_ON_ERROR)]);
             } else {
-                (new ReviewRepository($this->db, $this->account))->applyRules($affected);
+                $reviews = new ReviewRepository($this->db, $this->account);
+                foreach ($once as $id => $_) {
+                    $reviews->spamOnce($id, $run);
+                }
+                if ($affected) {
+                    $reviews->applyRules($affected);
+                }
             }
         }
         foreach ($manual as $ref => $reason) {
             $this->record($this->rows[$ref]['id'], $run, $reason);
         }
         $this->db->query('UPDATE mcp_runs SET matched=matched+? WHERE id=?', [count($affected), $run]);
-        return ['run_id' => $run, 'rules_created' => count($rules), 'matched' => count($affected), 'manual' => count($manual)];
+        return ['run_id' => $run, 'rules_created' => count($rules), 'matched' => count($affected), 'manual' => count($manual), 'spam_once' => count($once)];
     }
 }

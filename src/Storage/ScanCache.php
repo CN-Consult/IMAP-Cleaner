@@ -28,6 +28,14 @@ final readonly class ScanCache
         )->fetchAll(\PDO::FETCH_KEY_PAIR);
     }
 
+    public function decisionRun(int $validity, int $uid): ?int
+    {
+        return $this->db->query(
+            'SELECT once_run FROM scan_cache WHERE account_id=? AND folder=? AND validity=? AND uid=?',
+            [$this->account, $this->folder, $validity, $uid]
+        )->fetchColumn() ?: null;
+    }
+
     /** Skip redundant activity transactions after a worker restart. */
     public function recordedAllows(int $validity, array $uids): array
     {

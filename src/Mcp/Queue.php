@@ -2,6 +2,7 @@
 
 namespace ImapCleaner\Mcp;
 
+use ImapCleaner\Classification\Campaigns;
 use ImapCleaner\Classification\Rule;
 use ImapCleaner\Classification\RuleMatcher;
 use ImapCleaner\Classification\Verdict;
@@ -205,19 +206,114 @@ final readonly class Queue
             'top_senders' => array_slice($senders, 0, 20)];
     }
 
-    public function previewRule(string $pattern, string $verdict = 'black', ?int $run = null): array
+    /** Retained classification events count distinct messages, not repeated log entries. */
+    private function retained(): array
+    {
+        return $this->db->query(
+            "SELECT m.sender,COUNT(DISTINCT m.id) FROM messages m JOIN events e ON e.message_id=m.id
+             WHERE m.account_id=? AND e.account_id=? AND e.kind='classification' AND m.sender IS NOT NULL GROUP BY m.sender",
+            [$this->account, $this->account]
+        )->fetchAll(\PDO::FETCH_KEY_PAIR);
+    }
+
+    private function cached(): array
+    {
+        return $this->db->query(
+            'SELECT c.sender,COUNT(*) FROM scan_cache c JOIN account_settings a ON a.account_id=c.account_id AND a.mailbox=c.folder
+             WHERE c.account_id=? AND c.sender IS NOT NULL GROUP BY c.sender',
+            [$this->account]
+        )->fetchAll(\PDO::FETCH_KEY_PAIR);
+    }
+
+    public function campaigns(int $limit): array
+    {
+        $open = $this->query('SELECT sender,COUNT(*) FROM q WHERE sender IS NOT NULL GROUP BY sender')->fetchAll(\PDO::FETCH_KEY_PAIR);
+        return ['open' => Campaigns::find($open, $limit), 'retained' => Campaigns::find($this->retained(), $limit),
+            'cached' => Campaigns::find($this->cached(), $limit)];
+    }
+
+    /** Evidence for narrower matches does not prove equivalence. Never remove source rules. */
+    public function consolidations(int $limit): array
+    {
+        $observed = [];
+        foreach ($this->cached() + $this->retained() as $sender => $_) {
+            $observed[substr(strrchr($sender, '@'), 1)][] = $sender;
+        }
+        $groups = $existing = [];
+        foreach ($this->db->query('SELECT id,scope,value,verdict FROM rules WHERE enabled=1 AND account_id=?', [$this->account]) as $row) {
+            $value = $row['value'];
+            $list = $row['verdict'];
+            if (in_array($row['scope'], ['sender','domain'], true)) {
+                $groups[$list][$value][] = $row['id'];
+                if ($row['scope'] === 'domain') {
+                    foreach ($observed[$value] ?? [] as $sender) {
+                        $groups[$list][$sender][] = $row['id'];
+                    }
+                }
+            } else {
+                $existing[$list][$row['scope']][$value] = true;
+            }
+        }
+        $suggestions = [];
+        foreach ($groups as $list => $entries) {
+            $matcher = new RuleMatcher();
+            $found = [];
+            foreach (Campaigns::find(array_fill_keys(array_keys($entries), 1), $limit, 2) as $item) {
+                $rule = Rule::pattern(Verdict::from($list), $item['pattern']);
+                if (!isset($existing[$list][$rule->scope->value][$rule->value])) {
+                    $matcher->add($rule);
+                    $found[$rule->value] = $item;
+                }
+            }
+            $ids = [];
+            foreach ($entries as $entry => $sources) {
+                $domain = !str_contains($entry, '@');
+                foreach ($matcher->matches(new MailAddress($domain ? 'sample@'.$entry : $entry)) as $rule) {
+                    if (!$domain || !$rule->glob?->local) {
+                        foreach ($sources as $id) {
+                            $ids[$rule->value][$id] = true;
+                        }
+                    }
+                }
+            }
+            foreach ($ids as $value => $sources) {
+                if (count($sources) >= 2) {
+                    $item = $found[$value];
+                    $suggestions[] = ['verdict' => $list, 'pattern' => $item['pattern'], 'scope' => $item['scope'],
+                        'rule_count' => count($sources), 'rule_ids' => array_slice(array_keys($sources), 0, 50),
+                        'examples' => $item['examples']];
+                }
+            }
+        }
+        usort($suggestions, static fn ($a, $b) => $b['rule_count'] <=> $a['rule_count']);
+        return ['suggestions' => array_slice($suggestions, 0, $limit),
+            'warning' => 'Candidates can widen or narrow coverage. Check exceptions and original rules individually.'];
+    }
+
+    public function previewRule(string $pattern, string $verdict = 'black', ?int $run = null, bool $includePreviews = false): array
     {
         $list = Verdict::from($verdict);
-        $rule = str_contains($pattern, '@') ? Rule::sender($list, new MailAddress($pattern)) : Rule::domain($list, $pattern);
+        $rule = Rule::pattern($list, $pattern);
+        return $this->previewCandidate($rule, $run, $includePreviews);
+    }
+
+    public function previewCandidate(Rule $rule, ?int $run = null, bool $includePreviews = false): array
+    {
+        $pattern = ($rule->scope->value === 'wildcard' ? '*.' : '').$rule->value;
+        $verdict = $rule->verdict->value;
         $matcher = new RuleMatcher();
         $matcher->add($rule);
         $matches = $manual = $reserved = 0;
-        $senders = [];
+        $senders = $domains = $examples = [];
         foreach ($this->candidates() as $row) {
-            if (!$row['sender'] || !$matcher->match(new MailAddress($row['sender']))) {
+            if (!$row['sender'] || !$matcher->match($address = new MailAddress($row['sender']))) {
                 continue;
             }
             ++$matches;
+            if (count($examples) < 5 && !isset($domains[$address->domain])) {
+                $examples[] = ['message' => $this->context.':'.$row['id'], 'sender' => $row['sender']];
+            }
+            $domains[$address->domain] = true;
             $senders[$row['sender']] = true;
             if ($row['run_id'] !== null) {
                 $reserved += (int) ($row['run_id'] !== $run);
@@ -225,9 +321,28 @@ final readonly class Queue
                 ++$manual;
             }
         }
+        $history = 0;
+        foreach ($this->retained() as $sender => $count) {
+            if ($matcher->match(new MailAddress($sender))) {
+                $history += $count;
+            }
+        }
+        if ($includePreviews && $examples) {
+            $ids = array_map(fn ($item) => $this->id($item['message']), $examples);
+            $rows = $this->query('SELECT * FROM q WHERE id IN (SELECT value FROM json_each(?))', [json_encode($ids, JSON_THROW_ON_ERROR)])->fetchAll();
+            if ($this->scan) {
+                $this->previews($rows, AuthenticationResults::forAccount($this->account));
+            }
+            $details = array_column($rows, null, 'id');
+            foreach ($ids as $i => $id) {
+                $examples[$i]['subject'] = mb_substr($details[$id]['subject'] ?? '', 0, 300);
+                $examples[$i]['preview'] = mb_substr($details[$id]['preview'] ?? '', 0, 480);
+            }
+        }
         $rules = (new RuleManager($this->db, $this->account))->conflicts($rule);
         return ['pattern' => $pattern, 'verdict' => $verdict, 'matches' => $matches,
-            'distinct_senders' => count($senders), 'broad' => $rule->isBroad(),
+            'distinct_domains' => count($domains), 'examples' => $examples, 'retained_matches' => $history,
+            'scope' => $rule->scope->value, 'distinct_senders' => count($senders), 'broad' => $rule->isBroad(),
             'has_conflicts' => (bool) ($rules || $manual || $reserved),
             'conflicts' => ['manual' => $manual, 'other_reservations' => $reserved, 'rules' => $rules]];
     }

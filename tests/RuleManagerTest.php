@@ -104,6 +104,19 @@ final class RuleManagerTest extends TestCase
         self::assertSame([], $this->manager->test('c@com.au')['matches']);
     }
 
+    public function testGlobExceptionsAndPreviewAgree(): void
+    {
+        $this->change(['action' => 'create', 'scope' => 'sender', 'value' => 'news@one.digital', 'verdict' => 'white']);
+        $this->change(['action' => 'create', 'scope' => 'domain_glob', 'value' => '*-shop.digital', 'verdict' => 'gray']);
+        $this->change(['action' => 'create', 'scope' => 'wildcard', 'value' => '*.sub.digital', 'verdict' => 'white']);
+        $candidate = Rule::glob(Verdict::Spam, 'news@*.digital');
+        self::assertEqualsCanonicalizing([1,2], array_column($this->manager->conflicts($candidate), 'id'));
+        $this->change(['action' => 'create', 'scope' => 'address_glob', 'value' => $candidate->value, 'verdict' => 'black']);
+        self::assertSame([1,4], $this->manager->test('news@one.digital')['matches']);
+        self::assertSame([2,4], $this->manager->test('news@book-shop.digital')['matches']);
+        self::assertEqualsCanonicalizing([1,2], $this->manager->listing()['items'][0]['conflicts']);
+    }
+
     public function testIsolationAndInvalidRules(): void
     {
         (new SqliteRuleRepository($this->db, 2))->save(Rule::domain(Verdict::Spam, 'other.example'), '');

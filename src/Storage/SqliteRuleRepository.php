@@ -26,6 +26,7 @@ final readonly class SqliteRuleRepository implements RuleRepository
         return match (RuleScope::from($row['scope'])) {
             RuleScope::Sender => Rule::sender($verdict, new MailAddress($row['value'])),
             RuleScope::Domain => Rule::domain($verdict, $row['value']),
+            RuleScope::DomainGlob, RuleScope::AddressGlob => Rule::glob($verdict, $row['value']),
             RuleScope::Wildcard => Rule::domain($verdict, '*.'.$row['value']),
         };
     }

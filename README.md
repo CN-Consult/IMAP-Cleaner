@@ -77,7 +77,8 @@ restore and migration with synthetic data.
 `Mail/HeaderParser` converts raw headers to a `Message` with a normalized
 `MailAddress`. `Classification/Classifier` returns the matching rule or null.
 Whitelist takes precedence over graylist, then blacklist. Within one list,
-an exact sender wins over a domain, followed by the most specific wildcard.
+priority is exact sender, exact domain, address glob, domain glob, then
+the most specific wildcard.
 
 `Decision/Decision::options()` produces the allowed choices for a sender.
 The console maps their IDs to labels. `DecisionService::process()` accepts
@@ -271,8 +272,50 @@ The conflict filter shows enabled patterns with overlapping matches on
 different lists. Select a conflict to inspect or edit the related rules.
 Test a sender to see every active match in priority order, without changing
 mail or statistics. Allow takes precedence over Graylist, then Block.
-Within a list, sender wins over exact domain, then the longest matching
-wildcard. A wildcard excludes its base domain.
+Within a list, priority is exact sender, exact domain, address glob, domain
+glob, then the longest matching wildcard. Globs of one type are ordered
+by more literal characters, fewer stars, then by pattern text.
+
+### Campaigns and globs
+
+Use **Campaigns** to inspect repeated sender patterns in one account.
+Open reviews, currently cached inbox senders and retained classifications
+are separate, potentially overlapping samples. Do not add their counts.
+The cache can include senders already covered by rules. Historical counts
+use distinct message IDs with classification events while those events
+and addresses are retained. Earlier dry runs do not create an archive.
+
+Suggestions look for repeated local parts across domains, common domain
+suffixes, hyphenated prefixes and suffixes, and changing numbers. At least
+three distinct domains or three numbered addresses on the same host are
+required. Results are ranked heuristically and limited to 30 per view.
+**Existing rules** suggests combinations of at least two active rules on
+the same list. Some candidates rely on previously observed local parts.
+A domain rule and an address glob can cover different future mail.
+No suggestion automatically saves, disables or removes any rule.
+
+Select **Review** to open a prefilled rule, check its account and list,
+then inspect the examples and conflicts. The proposed list is editable.
+**Preview matches** is also available when adding or editing a rule.
+Examples come from open reviews, with up to five distinct domains. Text
+is untrusted. A repeated pattern alone tells you nothing about intent.
+
+| Type | Pattern | Example |
+| --- | --- | --- |
+| Wildcard | `*.example.com` | All subdomains including `a.b.example.com`, excluding `example.com` |
+| Domain glob | `*-gurus.de` | `finance-gurus.de` |
+| Address glob | `news@*.digital` | `news@one.digital`, excluding `news@sub.one.digital` |
+| Address glob | `notice??@example.com` | `notice42@example.com` |
+
+A star consumes zero or more characters and a question mark consumes one.
+Neither crosses @ or a domain dot. Use a fixed final domain label, ASCII
+domain labels (punycode for IDNs) and no consecutive stars. The local part
+is case-sensitive and must include a literal letter or digit. Keep using
+Wildcard for plain `*.domain`. Rules JSON preserves both new scopes,
+`address_glob` and `domain_glob`. A `.globs` file holds one pattern
+per line for the chosen list. The legacy directory export uses
+`dynamic.globs`. Back up SQLite before upgrading from Beta 16. The
+automatic migration preserves existing rules, counters and MCP history.
 
 The worker reloads enabled rules each scan and applies them to unread inbox
 messages and open reviews. Already queued moves keep their original decision.
@@ -479,7 +522,9 @@ Restart the client. Start with `list_accounts` and use the returned integer
 | `get_message_preview` | Reopen one result using its opaque `message` reference |
 | `get_domain_summary` | Counts and top senders for `domain` including subdomains |
 | `get_sender_history` | Open count, current verdict, `effective_rule`, `other_matches` in priority order and up to 20 retained events for `sender` |
-| `preview_rule` | Check open matches and conflicts for `pattern` (sender, domain or wildcard). Pass the intended `verdict` (default `black`) and optional `run_id` |
+| `find_domain_patterns` | Discover candidates separately in open, cached and retained samples. Optional `limit` per source (1–50, default 20) |
+| `suggest_rule_consolidations` | Compare active rules and observed senders within one list. Returns examples and up to 50 related rule IDs per suggestion |
+| `preview_rule` | Check open matches, domains, retained matches and conflicts for a sender, domain, wildcard or glob. Set `include_previews` to true for sample subjects and text. Pass the intended `verdict` (default `black`) and optional `run_id` |
 
 Rule details include sources, local creation time (UTC) and the original
 MCP client and decision reasons when available. A later edit may have
@@ -540,9 +585,11 @@ and header PEEK. Cached previews remain usable if that lookup fails.
 ### Optional MCP write access
 
 Create a dedicated key. For each account, choose manual referrals and any
-combination of sender, exact domain and wildcard permissions for Whitelist
+combination of sender, exact domain, wildcard, domain glob and address glob
+permissions for Whitelist
 (`white`), Graylist (`gray`) and Blacklist (`black`). The additional **Broad**
-permission applies per list to public suffix wildcards. Such rules also
+permission applies per list to public suffix wildcards and broad domain
+globs such as `?*.com`. Such rules also
 require `confirm_broad: true` on each decision. Inspect `list_accounts` for
 the granted permissions and current mode.
 
@@ -552,6 +599,16 @@ server checks each call and returns the tools available across unpaused
 accounts on each `tools/list` request. Clients caching tool lists may
 need a refresh or reconnect. Removing account access or all write rights
 on an account releases that key’s outstanding reservations there.
+
+**Spam once** is a separate permission (`spam_once`). Existing keys gain
+no additional write permissions on upgrade. Grant the new permissions
+under **Settings → MCP Server → Edit** and refresh the client tool list.
+A key with only Spam once can reserve, submit and release messages but
+cannot create rules. Call `spam_once` with `account_id`, `run_id`,
+`message` and `reason`, or use the batch form below. A dry decision
+follows the same UID and activation rules as a web single-message choice.
+Active decisions queue exactly one quarantine move. They never create
+a sender rule. Disabling a run does not undo one-time decisions.
 
 Finish one batch before reserving another. With write access,
 `list_triage_runs` lists the active reservations for this key and
@@ -580,7 +637,8 @@ Clients sharing a key can release each other's reservations.
   {"message":"<reference 1>","verdict":"white","pattern":"person@example.test","reason":"Personal correspondence"},
   {"message":"<reference 2>","verdict":"gray","pattern":"news.example.test","reason":"Newsletter"},
   {"message":"<reference 3>","verdict":"black","pattern":"*.spam.example.test","reason":"Repeated fake prizes"},
-  {"message":"<reference 4>","reason":"Uncertain sender"}
+  {"message":"<reference 4>","reason":"Uncertain sender"},
+  {"message":"<reference 5>","action":"spam_once","reason":"Phishing from a shared provider"}
 ]
 ```
 

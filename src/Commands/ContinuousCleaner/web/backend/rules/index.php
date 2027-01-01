@@ -1,5 +1,6 @@
 <?php
 
+use ImapCleaner\Mcp\Queue;
 use ImapCleaner\Storage\RuleManager;
 use ImapCleaner\Storage\SqliteStore;
 use ImapCleaner\Commands\ContinuousCleaner\DashboardAccounts;
@@ -43,6 +44,15 @@ try {
         $input = json_decode(file_get_contents('php://input', false, null, 0, 16384), true, flags: JSON_THROW_ON_ERROR);
     } else {
         ruleResponse(['error' => 'Expected JSON or a file upload.'], 415);
+    }
+    if (in_array($input['action'] ?? '', ['campaigns','preview'], true)) {
+        $info = array_find($accounts->accounts, static fn ($item) => $item['id'] === $account);
+        $queue = new Queue($reader, $account, $info['mode'] === 'dry');
+        if ($input['action'] === 'campaigns') {
+            ruleResponse($queue->campaigns(30) + $queue->consolidations(30) + $accounts->metadata() + ['writable' => $writable]);
+        }
+        $rule = RuleManager::parse($input);
+        ruleResponse($queue->previewCandidate($rule, includePreviews: true));
     }
     if (($input['action'] ?? '') === 'inspect') {
         ruleResponse(RuleManager::inspect($input));
