@@ -19,6 +19,15 @@ final readonly class ScanCache
         return $this->revision === null ? null : new DryReviews($this->db, $this->account);
     }
 
+    /** @return array<int,string> Explicit decisions apply only to this folder generation. */
+    public function singleDecisions(int $validity): array
+    {
+        return $this->db->query(
+            'SELECT uid,once_verdict FROM scan_cache WHERE account_id=? AND folder=? AND validity=? AND once_verdict IS NOT NULL',
+            [$this->account, $this->folder, $validity]
+        )->fetchAll(\PDO::FETCH_KEY_PAIR);
+    }
+
     /** Skip redundant activity transactions after a worker restart. */
     public function recordedAllows(int $validity, array $uids): array
     {

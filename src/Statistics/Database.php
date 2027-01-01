@@ -19,9 +19,9 @@ class Database
     {
     }
 
-    public function record(string $folder, int $validity, int $uid, ?Message $mail, Verdict $verdict, ?string $target, ?Rule $rule = null, ?string $choice = null): void
+    public function record(string $folder, int $validity, int $uid, ?Message $mail, Verdict $verdict, ?string $target, ?Rule $rule = null, ?string $choice = null, bool $once = false): void
     {
-        $this->db->transaction(function () use ($folder, $validity, $uid, $mail, $verdict, $target, $rule, $choice) {
+        $this->db->transaction(function () use ($folder, $validity, $uid, $mail, $verdict, $target, $rule, $choice, $once) {
             $messages = new MessageRepository($this->db, $this->account);
             $id = $messages->remember($folder, $validity, $uid, $mail, review: false);
             if (!$messages->markProcessed($id, $verdict)) {
@@ -35,6 +35,7 @@ class Database
                 );
             }
             $reason = match (true) {
+                $once => 'Web decision · '.$verdict->value.' once',
                 $choice !== null => 'CLI decision · '.$choice,
                 $rule !== null => 'Matched rule',
                 !$mail => 'Missing or ambiguous sender',

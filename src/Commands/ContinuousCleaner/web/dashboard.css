@@ -220,6 +220,7 @@
     .reviews button { min-height: 44px; }
 }
 @media (max-width: 575px) {
+    .rq-once:has(#rq-later:not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; }
     .rq-once, .rq-verdicts { gap: .35rem; }
     .rq-once button, .rq-verdicts button { padding: .4rem .1rem; font-size: .81rem; }
     .rq-once i, .rq-verdicts i { display: block; margin: 0 auto .25rem; }

@@ -9,6 +9,21 @@ use PHPUnit\Framework\TestCase;
 
 final class StabilityTest extends TestCase
 {
+    public function testPreviewPreservesSubjectWhenSenderIsUnusable(): void
+    {
+        foreach ([
+            '' => 'missing',
+            "From: invalid\r\n" => 'invalid',
+            "From: one@example.org\r\nFrom: two@example.org\r\n" => 'ambiguous',
+            "From: one@example.org, two@example.org\r\n" => 'ambiguous',
+        ] as $from => $expected) {
+            $header = $from."Subject: =?UTF-8?Q?Mailbox_full?=\r\n\r\n";
+            $preview = ImapCleaner\Storage\DryReviews::preview(null, $header, ['body' => 'Warning']);
+            self::assertSame($expected, $preview['sender_issue']);
+            self::assertSame('Mailbox full', $preview['subject']);
+        }
+    }
+
     public function testSuffixBoundariesAndIdn(): void
     {
         self::assertSame(['*.example.co.uk', '*.shop.example.co.uk', '*.co.uk'], DomainRules::suggestions('A.Shop.Example.Co.UK'));

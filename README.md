@@ -384,15 +384,29 @@ messages match. **Save rule** persists the rule for this account and removes
 the matches from the simulation immediately. Rules edited or imported on
 the Rules page take effect in the simulation after the next scan.
 
-Mail stays unread and in place. No moves are queued, no hits or statistics
-are counted, and existing quarantine cases stay separate. One-time actions
-and Later are unavailable. On activation the worker scans the eligible inbox
-again using the saved rules. The global CLI flag `--dryMode` remains read-only.
+Use **Allow once**, **Graylist once** or **Spam once** to decide a single
+message, even when it has no usable sender. The simulation removes only
+that message. SQLite remembers the decision across scans and restarts
+using account, inbox folder, UIDVALIDITY and UID. It takes precedence over
+later rules for that message. No IMAP flags, folders, rule hits or statistics
+change during the dry run.
+
+On activation the worker checks the unread inbox again. **Allow once**
+keeps the message unread in place. The other choices move it to the
+configured graylist or spam folder. The choice expires when the scan cache
+drops that UID, for example after reading the mail or changing the scan
+scope to exclude it. **Later** is available only in quarantine. The global
+CLI flag `--dryMode` remains read-only.
+
+The preview distinguishes missing, invalid and ambiguous From addresses
+and shows the subject independently. These messages have no sender or
+domain rule options. MCP previews report the same issue as `sender_issue`.
 
 ### Reviewing quarantine
 
 Group open cases by sender or exact domain and use the arrows to inspect each
-message. A one-time choice affects the displayed message. Later moves it
+message. Release once returns a message to the inbox marked as read.
+Graylist once and Spam once move only that message. Later moves it
 to the end of the queue. For a permanent rule choose a scope, check its
 message count, select Allow, Graylist or Block, then apply. Wildcards are
 block-only, cover subdomains and exclude the base domain. Text previews

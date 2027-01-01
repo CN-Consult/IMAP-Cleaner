@@ -617,7 +617,7 @@ final class CleanerTest extends TestCase
             self::assertSame(0, $db->query('SELECT COUNT(*) FROM rules WHERE account_id=1')->fetchColumn());
             $payload = ['revision' => $queue['revision'], 'id' => $uid, 'choice' => 'black:*.example.test'];
             $this->fetch($reviews, $cookie, $payload, '', 403);
-            foreach (['allow:once', 'spam:once', 'later', 'black:*.other.test'] as $choice) {
+            foreach (['other:once', 'later', 'black:*.other.test'] as $choice) {
                 $this->fetch($reviews, $cookie, ['choice' => $choice] + $payload, $matches[1], 409);
             }
             $this->fetch($url.'backend/reviews/?account=2', $cookie, $payload, $matches[1], 409);
@@ -689,6 +689,12 @@ final class CleanerTest extends TestCase
             $reset = json_decode($this->fetch($reviews, $cookie), true);
             self::assertSame('needs-triage', $reset['triage'][$last]['state']);
             self::assertSame('', $reset['triage'][$last]['reason']);
+            $once = ['id' => $last, 'choice' => 'allow:once', 'revision' => $reset['revision'], 'context' => $reset['context']];
+            $this->fetch($reviews, $cookie, $once + ['impact' => hash('sha256', '0')], $matches[1], 412);
+            $once['impact'] = hash('sha256', (string) $last);
+            $this->fetch($reviews, $cookie, $once, $matches[1]);
+            $this->fetch($reviews, $cookie, $once, $matches[1], 409);
+            self::assertSame(0, json_decode($this->fetch($reviews.'&count=1', $cookie), true)['open']);
             $post(['action' => 'mode', 'mode' => 'paused'] + $get()['items'][0]);
             $this->fetch($reviews.'&id='.$last.'&revision='.$remaining['revision'], $cookie, null, '', 409);
             $this->fetch($reviews, $cookie, [

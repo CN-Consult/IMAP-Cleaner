@@ -73,6 +73,7 @@ final class MailboxScanner
         }
         $this->allowed = array_intersect_key($this->allowed, array_flip($uids));
         $simulation = array_fill_keys(array_column(Verdict::cases(), 'value'), 0);
+        $single = $this->cache?->singleDecisions($client->uidValidity) ?? [];
         $unknown = [];
         $handled = $done = 0;
         $total = count($uids);
@@ -96,12 +97,13 @@ final class MailboxScanner
                 }
                 $message = $messages[$uid];
                 $choice = null;
-                if ($this->prompt && $message && $decisions->classify($message->sender) === Verdict::Review) {
+                $override = isset($single[$uid]) ? Verdict::from($single[$uid]) : null;
+                if (!$override && $this->prompt && $message && $decisions->classify($message->sender) === Verdict::Review) {
                     $this->status->updateStatus('awaiting decision');
                     $choice = ($this->prompt)($message);
                     $this->status->updateStatus('processing');
                 }
-                $verdict = $decisions->process($client, $uid, $message, $choice);
+                $verdict = $decisions->process($client, $uid, $message, $choice, $override);
                 $target = $decisions->target($verdict);
                 $simulation[$verdict->value]++;
                 if ($rulesHash !== null && $verdict === Verdict::Review) {
@@ -112,10 +114,10 @@ final class MailboxScanner
                 }
                 if (!$this->dryRun) {
                     if ($verdict !== Verdict::Allow || !isset($recorded[$uid])) {
-                        $rule = $message ? $decisions->matchingRule($message->sender) : null;
-                        $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target, $rule, $choice);
+                        $rule = $message && !$override ? $decisions->matchingRule($message->sender) : null;
+                        $this->stats->record($this->config->mailbox, $client->uidValidity, $uid, $message, $verdict, $target, $rule, $choice, $override !== null);
                     }
-                    if ($verdict === Verdict::Allow && $message) {
+                    if (!$override && $verdict === Verdict::Allow && $message) {
                         $this->allowed[$uid] = $message->sender;
                     }
                 }

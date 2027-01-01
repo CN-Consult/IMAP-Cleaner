@@ -7,6 +7,7 @@ final class HeaderParser
     public function parse(string $raw): Message
     {
         $headers = [];
+        $multiple = false;
         $raw = preg_replace('/\r?\n[ \t]+/', ' ', $raw);
         foreach (preg_split('/\r?\n/', $raw) as $line) {
             if ($line === '') {
@@ -18,31 +19,35 @@ final class HeaderParser
             [$key, $value] = explode(':', $line, 2);
             $key = ucfirst(strtolower(trim($key)));
             if ($key === 'From' && isset($headers[$key])) {
-                throw new MailParseException('Ambiguous From headers');
+                $multiple = true;
             }
             $headers[$key] ??= trim($value);
         }
+        $subject = self::decode($headers['Subject'] ?? '');
+        if ($multiple) {
+            throw new MailParseException('ambiguous', $subject);
+        }
         $from = $headers['From'] ?? '';
-        if (!is_string($from) || $from === '' || str_contains($from, "\0")) {
-            throw new MailParseException('Missing or invalid From header');
+        if ($from === '' || str_contains($from, "\0")) {
+            throw new MailParseException($from === '' ? 'missing' : 'invalid', $subject);
         }
         $parsed = mailparse_rfc822_parse_addresses($from);
         if (!is_array($parsed) || count($parsed) !== 1 || empty($parsed[0]['address'])) {
-            throw new MailParseException('Expected one sender');
+            throw new MailParseException(is_array($parsed) && count($parsed) > 1 ? 'ambiguous' : 'invalid', $subject);
         }
         try {
             $address = new MailAddress($parsed[0]['address']);
         } catch (\InvalidArgumentException) {
-            throw new MailParseException('Invalid sender');
+            throw new MailParseException('invalid', $subject);
         }
         if (!filter_var($address->value, FILTER_VALIDATE_EMAIL, FILTER_FLAG_EMAIL_UNICODE)) {
-            throw new MailParseException('Invalid sender');
+            throw new MailParseException('invalid', $subject);
         }
         $name = self::decode($parsed[0]['display'] ?? '');
         return new Message(
             $address,
             $name === $address->value ? '' : $name,
-            self::decode($headers['Subject'] ?? ''),
+            $subject,
             $this->date($headers['Date'] ?? '')
         );
     }

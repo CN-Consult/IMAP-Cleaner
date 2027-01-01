@@ -42,7 +42,7 @@ final readonly class Queue
         } else {
             $this->scan = null;
             $this->context = (new ReviewRepository($db, $account))->context();
-            $this->source = 'SELECT r.id,m.uid,m.uid_validity,m.folder,m.sender,m.subject,r.preview,COALESCE(r.received_at,m.received_at) AS received_at,t.state,t.run_id
+            $this->source = 'SELECT r.id,r.sender_issue,m.uid,m.uid_validity,m.folder,m.sender,m.subject,r.preview,COALESCE(r.received_at,m.received_at) AS received_at,t.state,t.run_id
                 FROM reviews r JOIN messages m ON m.id=r.message_id LEFT JOIN current_triage t ON t.review_id=r.id
                 WHERE m.account_id=? AND r.decision IS NULL';
         }
@@ -113,6 +113,7 @@ final readonly class Queue
                 'state' => $row['state'] ?? 'needs-triage', 'received_at' => $row['received_at'],
                 'subject' => mb_substr($row['subject'] ?? '', 0, 300), 'preview' => mb_substr($row['preview'] ?? '', 0, 480),
                 'available' => $row['available'] ?? true,
+                'sender_issue' => $row['sender_issue'] ?? null,
                 'x_spam_flag' => $row['x_spam_flag'] ?? 'unavailable',
                 'authentication' => $row['authentication'] ?? $auth->inspect(null),
             ];

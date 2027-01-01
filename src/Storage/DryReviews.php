@@ -43,7 +43,13 @@ final readonly class DryReviews
             )->fetchColumn()) {
                 return false;
             }
-            $this->store($settings, $validity, $hash, $uids);
+            // A one-time choice made while this scan was running must not reopen the case.
+            $decided = $this->db->query(
+                'SELECT uid FROM scan_cache c JOIN account_settings a ON a.account_id=c.account_id AND a.mailbox=c.folder
+                 WHERE c.account_id=? AND c.validity=? AND c.once_verdict IS NOT NULL',
+                [$this->account, $validity]
+            )->fetchAll(\PDO::FETCH_COLUMN);
+            $this->store($settings, $validity, $hash, array_diff($uids, $decided));
             return true;
         });
     }
@@ -154,7 +160,7 @@ final readonly class DryReviews
     {
         try {
             $mail = (new HeaderParser())->parse($header);
-        } catch (MailParseException) {
+        } catch (MailParseException $error) {
             $mail = null;
         }
         if ($mail?->sender->value !== $sender) {
@@ -162,7 +168,8 @@ final readonly class DryReviews
         }
         return ReviewRepository::patterns($sender) + [
             'preview' => TextPreview::extract($header, $part['body']),
-            'subject' => $mail?->subject, 'display_name' => $mail?->displayName,
+            'sender_issue' => $error->issue ?? null,
+            'subject' => $mail?->subject ?? $error->subject ?? '', 'display_name' => $mail?->displayName,
             'received_at' => $part['receivedAt'] ?? $mail?->date->format(DATE_ATOM),
         ];
     }
@@ -171,6 +178,17 @@ final readonly class DryReviews
     {
         return $this->db->transaction(function () use ($uid, $revision, $choice, $impact) {
             $row = $this->message($uid, $revision, $impact?->context);
+            if ($single = Decision::single($choice)) {
+                $impact?->check([$uid]);
+                $key = [$this->account, $row['mailbox'], $row['validity'], $uid];
+                $this->db->query(
+                    'UPDATE scan_cache SET once_verdict=? WHERE account_id=? AND folder=? AND validity=? AND uid=?',
+                    [$single->value, ...$key]
+                );
+                $this->db->query('DELETE FROM review_triage WHERE account_id=? AND folder=? AND validity=? AND uid=?', $key);
+                $this->removeMatches($row, [$uid]);
+                return 1;
+            }
             $options = $row['sender'] ? Decision::options(new MailAddress($row['sender'])) : [];
             $rule = $options[$choice]->newRule ?? throw new LogicException('Choose a permanent rule.');
             $matcher = new RuleMatcher();

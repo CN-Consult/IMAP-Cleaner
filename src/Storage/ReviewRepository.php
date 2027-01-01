@@ -8,6 +8,7 @@ use ImapCleaner\Classification\RuleMatcher;
 use ImapCleaner\Classification\Verdict;
 use ImapCleaner\Decision\Decision;
 use ImapCleaner\Mail\MailAddress;
+use ImapCleaner\Mail\MailParseException;
 use LogicException;
 
 final readonly class ReviewRepository
@@ -21,13 +22,21 @@ final readonly class ReviewRepository
         $this->rules = new SqliteRuleRepository($db, $account);
     }
 
-    public function open(int $messageId, string $preview = '', ?string $receivedAt = null): void
+    public function open(int $messageId, string $preview = '', ?string $receivedAt = null, ?MailParseException $issue = null): void
     {
         $this->db->query(
-            'INSERT INTO reviews(message_id,preview,received_at) SELECT id,?,? FROM messages WHERE id=? AND account_id=?
-             ON CONFLICT(message_id) DO UPDATE SET preview=excluded.preview,received_at=excluded.received_at WHERE reviews.preview IS NULL AND reviews.decision IS NULL',
-            [$preview, $receivedAt, $messageId, $this->account]
+            'INSERT INTO reviews(message_id,preview,received_at,sender_issue) SELECT id,?,?,? FROM messages WHERE id=? AND account_id=?
+             ON CONFLICT(message_id) DO UPDATE SET preview=excluded.preview,received_at=excluded.received_at,sender_issue=excluded.sender_issue
+             WHERE reviews.decision IS NULL AND (reviews.preview IS NULL OR reviews.sender_issue IS NULL AND excluded.sender_issue IS NOT NULL)',
+            [$preview, $receivedAt, $issue?->issue, $messageId, $this->account]
         );
+        if ($issue) {
+            $this->db->query(
+                'UPDATE messages SET subject=? WHERE id=? AND account_id=? AND sender IS NULL
+                 AND EXISTS (SELECT 1 FROM reviews WHERE message_id=messages.id AND decision IS NULL)',
+                [$issue->subject, $messageId, $this->account]
+            );
+        }
     }
 
     public function countOpen(): int
@@ -51,14 +60,14 @@ final readonly class ReviewRepository
     public function detail(int $id): ?array
     {
         $row = $this->db->query(
-            'SELECT r.preview,m.sender FROM reviews r JOIN messages m ON m.id=r.message_id
+            'SELECT r.preview,r.sender_issue,m.sender FROM reviews r JOIN messages m ON m.id=r.message_id
              WHERE r.id=? AND r.decision IS NULL AND m.account_id=?',
             [$id, $this->account]
         )->fetch();
         if (!$row) {
             return null;
         }
-        return ['preview' => $row['preview']] + self::patterns($row['sender']);
+        return ['preview' => $row['preview'], 'sender_issue' => $row['sender_issue']] + self::patterns($row['sender']);
     }
 
     public static function patterns(?string $sender): array
@@ -112,11 +121,9 @@ final readonly class ReviewRepository
                 $this->db->query('UPDATE reviews SET deferred_at=? WHERE id=?', [(new \DateTimeImmutable())->format('Y-m-d H:i:s.u'), $reviewId]);
                 return;
             }
-            $decision = match ($choice) {
-                'allow:once' => Decision::once(Verdict::Allow),
-                'spam:once' => Decision::once(Verdict::Spam),
-                default => $row['sender'] ? Decision::options(new MailAddress($row['sender']))[$choice] ?? null : null,
-            };
+            $single = Decision::single($choice);
+            $decision = $single ? Decision::once($single)
+                : ($row['sender'] ? Decision::options(new MailAddress($row['sender']))[$choice] ?? null : null);
             if (!$decision) {
                 throw new LogicException('Invalid review choice');
             }

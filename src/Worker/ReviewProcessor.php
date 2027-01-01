@@ -63,7 +63,7 @@ final readonly class ReviewProcessor
     {
         $known = $this->db->query(
             'SELECT m.uid FROM messages m JOIN reviews r ON r.message_id=m.id
-             WHERE m.account_id=? AND m.folder=? AND m.uid_validity=? AND (r.preview IS NOT NULL OR r.decision IS NOT NULL)',
+             WHERE m.account_id=? AND m.folder=? AND m.uid_validity=? AND (r.decision IS NOT NULL OR (r.preview IS NOT NULL AND (m.sender IS NOT NULL OR r.sender_issue IS NOT NULL)))',
             [$this->account, $folder, $validity]
         )->fetchAll(\PDO::FETCH_COLUMN);
         $messages = new MessageRepository($this->db, $this->account);
@@ -77,13 +77,14 @@ final readonly class ReviewProcessor
             $part = $client->readPreview($uid);
             $preview = TextPreview::extract($header, $part['body']);
             $receivedAt = $part['receivedAt'];
+            $issue = null;
             try {
                 $mail = $parser->parse($header);
-            } catch (MailParseException) {
+            } catch (MailParseException $issue) {
                 $mail = null;
             }
-            $this->db->transaction(function () use ($messages, $folder, $validity, $uid, $mail, $preview, $receivedAt) {
-                $this->reviews->open($messages->remember($folder, $validity, $uid, $mail), $preview, $receivedAt);
+            $this->db->transaction(function () use ($messages, $folder, $validity, $uid, $mail, $preview, $receivedAt, $issue) {
+                $this->reviews->open($messages->remember($folder, $validity, $uid, $mail), $preview, $receivedAt, $issue);
             });
         }
     }

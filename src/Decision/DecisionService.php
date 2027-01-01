@@ -46,9 +46,9 @@ final class DecisionService
     }
 
     /** Only accept IDs offered for this address. Never accept arbitrary patterns from a UI. */
-    public function process(ImapClient $client, int $uid, ?Message $message, ?string $choice = null): Verdict
+    public function process(ImapClient $client, int $uid, ?Message $message, ?string $choice = null, ?Verdict $override = null): Verdict
     {
-        $verdict = $message ? $this->classify($message->sender) : Verdict::Review;
+        $verdict = $override ?? ($message ? $this->classify($message->sender) : Verdict::Review);
         $decision = Decision::once($verdict);
         if ($choice !== null) {
             if (!$message || $verdict !== Verdict::Review) {

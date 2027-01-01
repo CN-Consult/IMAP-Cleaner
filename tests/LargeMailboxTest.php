@@ -76,6 +76,90 @@ final class LargeMailboxTest extends TestCase
         $this->candidates();
     }
 
+    public function testOneTimeChoicesSurviveRescanAndOnlyApplyToEligibleUids(): void
+    {
+        $config = AccountConfiguration::createFromConfig(parse_ini_file(__DIR__.'/fixtures/account.ini'));
+        $status = tempnam('/tmp', 'once');
+        try {
+            foreach (['Keep', 'Gray', 'Spam', 'Read elsewhere', 'Other'] as $subject) {
+                TestMailbox::deliver($subject === 'Spam' ? 'broken' : 'same@example.test', $subject);
+            }
+            $scan = function (bool $dry) use ($config, $status) {
+                $db = SqliteStore::open($this->path);
+                $scanner = new MailboxScanner(
+                    $config,
+                    $this->server,
+                    new SqliteRuleRepository($db, 1),
+                    new Database($db, 1),
+                    new StatusTracker($status),
+                    static fn (string $line) => null,
+                    null,
+                    $dry,
+                    cache: new ScanCache($db, 1, 'INBOX', $dry ? 'abc' : null)
+                );
+                $scanner->scan();
+            };
+            $scan(true);
+            $uids = $this->candidates();
+            $dry = new ImapCleaner\Storage\DryReviews($this->db, 1);
+            $initial = $dry->snapshot();
+            self::assertSame(5, $initial['total']);
+            $triage = new ImapCleaner\Storage\ReviewTriage($this->db, 1, true);
+            $triage->change($uids[2], $dry->context($initial), 0, 'needs-manual-triage', 'Unknown');
+            foreach (['allow:once', 'gray:once', 'spam:once', 'spam:once'] as $i => $choice) {
+                self::assertSame(1, $dry->decide($uids[$i], $dry->snapshot()['revision'], $choice));
+            }
+            self::assertSame([], $triage->entries());
+            self::assertSame([], $this->cache->singleDecisions($initial['validity'] + 1));
+            self::assertSame([], (new ScanCache($this->db, 1, 'Other'))->singleDecisions($initial['validity']));
+            self::assertSame([], (new ScanCache($this->db, 2, 'INBOX'))->singleDecisions($initial['validity']));
+            $dry->publish('abc', $initial['validity'], $initial['rules_hash'], $uids);
+            self::assertSame(1, $dry->snapshot()['total']);
+            $scan(true);
+            self::assertSame(1, $dry->snapshot()['total']);
+            self::assertSame($uids, $this->candidates());
+            foreach (['rules', 'statistics', 'actions'] as $table) {
+                self::assertSame(0, $this->db->query("SELECT COUNT(*) FROM $table")->fetchColumn());
+            }
+            $imap = TestMailbox::connect();
+            imap_setflag_full($imap, (string) $uids[3], '\\Seen', ST_UID);
+            imap_close($imap);
+            $dry->decide($uids[4], $dry->snapshot()['revision'], 'black:sender');
+            $this->db->query("UPDATE account_settings SET mode='active',revision='active'");
+            $scan(false);
+            $scan(false);
+            self::assertSame([$uids[0]], $this->candidates());
+            self::assertSame(['Keep','Read elsewhere'], TestMailbox::subjects('INBOX'));
+            self::assertSame(['Gray'], TestMailbox::subjects('Graylist'));
+            self::assertEqualsCanonicalizing(['Spam','Other'], TestMailbox::subjects('Spam'));
+            self::assertSame([], TestMailbox::subjects('Review'));
+            self::assertSame(1, $this->db->query('SELECT SUM(hits) FROM rules')->fetchColumn());
+            self::assertSame(4, $this->db->query("SELECT SUM(amount) FROM statistics WHERE metric='mails_processed'")->fetchColumn());
+        } finally {
+            unlink($status);
+        }
+    }
+
+    public function testUnknownSenderQuarantineRetainsSubjectAndCanMoveOnce(): void
+    {
+        TestMailbox::deliver('invalid', 'Quota warning');
+        $imap = TestMailbox::connect();
+        self::assertTrue(imap_mail_move($imap, '1', 'Review'));
+        imap_expunge($imap);
+        imap_close($imap);
+        $config = AccountConfiguration::createFromConfig(parse_ini_file(__DIR__.'/fixtures/account.ini'));
+        $worker = new ImapCleaner\Worker\ReviewProcessor($this->db, 1, $config, $this->server);
+        $worker->process();
+        [$row] = $worker->reviews->pending();
+        self::assertNull($row['sender']);
+        self::assertSame('Quota warning', $row['subject']);
+        self::assertSame('invalid', $worker->reviews->detail($row['id'])['sender_issue']);
+        $worker->reviews->decide($row['id'], 'gray:once');
+        self::assertSame(1, $worker->process());
+        self::assertSame(['Quota warning'], TestMailbox::subjects('Graylist'));
+        self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM rules')->fetchColumn());
+    }
+
     public function testConcurrentDryReviews(): void
     {
         $reviews = new \ImapCleaner\Storage\DryReviews($this->db, 1);

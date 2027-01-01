@@ -18,6 +18,16 @@ final readonly class Decision
         return new self($verdict);
     }
 
+    public static function single(string $choice): ?Verdict
+    {
+        return match ($choice) {
+            'allow:once' => Verdict::Allow,
+            'gray:once' => Verdict::Gray,
+            'spam:once' => Verdict::Spam,
+            default => null,
+        };
+    }
+
     /** @return array<string, self> Stable IDs in the original CLI order. */
     public static function options(MailAddress $sender): array
     {

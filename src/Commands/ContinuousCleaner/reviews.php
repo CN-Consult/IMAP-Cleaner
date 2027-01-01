@@ -85,9 +85,10 @@
                 </form>
             </div>
             <div class="rq-once" id="rq-once">
-                <button data-choice="allow:once" title="Return to inbox and mark as read"><i class="fas fa-inbox"></i> Release once</button>
+                <button id="rq-allow-once" data-choice="allow:once" title="Return to inbox and mark as read"><i class="fas fa-inbox"></i> <span id="rq-allow-label">Release once</span></button>
+                <button data-choice="gray:once"><i class="fas fa-filter"></i> Graylist once</button>
                 <button data-choice="spam:once"><i class="fas fa-ban"></i> Spam once</button>
-                <button data-choice="later"><i class="far fa-clock"></i> Later</button>
+                <button id="rq-later" data-choice="later"><i class="far fa-clock"></i> Later</button>
             </div>
             <div class="rq-sub" id="rq-release">One-time release marks this message as read.</div>
             <div id="rq-rules">

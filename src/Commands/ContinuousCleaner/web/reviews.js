@@ -18,6 +18,7 @@ $(function () {
     let groupKeys = [], offset = 0;
     let groupBy = localStorage.getItem('reviewGroup') === 'domain' ? 'domain' : 'sender';
     const groupKey = row => row[groupBy] || '#' + row.id;
+    const senderIssues = {missing: 'Missing sender address', invalid: 'Invalid sender address', ambiguous: 'Ambiguous sender address'};
     const label = row => row[groupBy] || 'Unknown sender #' + row.id;
     const plural = n => n + (n === 1 ? ' message' : ' messages');
     const pageOpen = () => $('#reviewNav').hasClass('active');
@@ -99,7 +100,7 @@ $(function () {
             const title = document.createElement('strong');
             title.textContent = label(first);
             const sub = document.createElement('span');
-            sub.textContent = queue.dry ? (groupBy === 'domain' ? first.sender : first.domain) || 'Missing or invalid address'
+            sub.textContent = queue.dry ? (groupBy === 'domain' ? first.sender : first.domain) || 'No usable sender address'
                 : (first.deferred_at ? 'Later · ' : '') + (first.subject || '(No subject)');
             const badge = document.createElement('b');
             badge.textContent = rows.length;
@@ -260,7 +261,7 @@ $(function () {
         byId('date').textContent = queue.dry ? '' : new Date(row.received_at).toLocaleString() + (row.deferred_at ? ' · Deferred' : '');
         byId('subject').textContent = queue.dry ? 'Inbox preview' : row.subject || '(No subject)';
         byId('text').textContent = 'Loading preview…';
-        all('[data-choice]').forEach(button => button.disabled = queue.dry || !queue.writable);
+        all('[data-choice]').forEach(button => button.disabled = true);
         try {
             const params = new URLSearchParams({id: row.id});
             if (queue.dry) params.set('revision', queue.revision);
@@ -268,6 +269,13 @@ $(function () {
             const detail = restore?.preview ?? await request(api + '?' + params);
             if (version !== generation) return;
             preview = detail;
+            all('[data-choice]').forEach(button => button.disabled = !queue.writable);
+            if (!row.sender) {
+                const issue = senderIssues[detail.sender_issue] || 'No usable sender address';
+                byId('sender').textContent = issue;
+                const sub = byId('groups').querySelector('[aria-current="true"] span');
+                if (queue.dry && sub) sub.textContent = issue;
+            }
             if (queue.dry) {
                 byId('subject').textContent = detail.subject || '(No subject)';
                 byId('date').textContent = detail.received_at ? new Date(detail.received_at).toLocaleString() : '';
@@ -351,7 +359,12 @@ $(function () {
                 + (result.writable ? '' : ' · Read only');
             byId('dry').hidden = !result.dry;
             byId('dry').textContent = 'Dry run · Unmatched mail is still in the inbox. Saving a rule updates the simulation and applies to future active scans.';
-            byId('once').hidden = byId('release').hidden = !!result.dry;
+            byId('later').hidden = !!result.dry;
+            byId('allow-label').textContent = result.dry ? 'Allow once' : 'Release once';
+            byId('allow-once').title = result.dry ? 'Keep this message unread in the inbox' : 'Return to inbox and mark as read';
+            byId('release').textContent = result.dry
+                ? 'Only this message. When activated, the worker applies your choice if the message is still unread and in scope.'
+                : 'One-time release marks this message as read.';
             byId('save').textContent = result.dry ? 'Save rule' : 'Apply rule';
             const waiting = result.dry && !result.ready;
             byId('empty-title').textContent = result.locked ? 'Accounts locked' : waiting ? 'Waiting for a completed scan' : result.dry ? 'No unmatched messages' : 'All caught up';
@@ -421,15 +434,18 @@ $(function () {
         busy = true;
         ++loadVersion;
         byId('grid').inert = true;
-        const next = queue.dry ? nextVisible(row => !scope.matches(row)) : groups.get(groupKey(current)).find(row => row.id !== current.id);
-        const count = choice.endsWith(':once') || choice === 'later' ? 1 : scope.count;
+        const once = choice.endsWith(':once');
+        const next = queue.dry ? nextVisible(row => once ? row.id !== current.id : !scope.matches(row))
+            : groups.get(groupKey(current)).find(row => row.id !== current.id);
+        const count = once || choice === 'later' ? 1 : scope.count;
         let preferred = current.id;
         let restore = selection();
         try {
             const saved = await request(api, await decisionPayload(choice));
             preferred = choice === 'later' ? null : next?.id ?? null;
             restore = null;
-            feedback(queue.dry ? 'Rule saved. ' + plural(saved.matched) + ' matched in the simulation. No mail moved.'
+            feedback(queue.dry && once ? 'One-time decision saved. No mail moved.'
+                : queue.dry ? 'Rule saved. ' + plural(saved.matched) + ' matched in the simulation. No mail moved.'
                 : choice === 'later' ? 'Deferred. This message stays in the queue.'
                 : 'Saved. ' + plural(count) + ' queued for the worker.');
         } catch (error) {
