@@ -464,13 +464,24 @@ Restart the client. Start with `list_accounts` and use the returned integer
 | `get_triage_batch` | Defaults to 20 messages in `needs-triage`. Set `limit` to 1–50, optionally set `state` and pass `next` as `after` until null |
 | `get_message_preview` | Reopen one result using its opaque `message` reference |
 | `get_domain_summary` | Counts and top senders for `domain` including subdomains |
-| `get_sender_history` | Open count, current verdict and up to 20 retained events for `sender` |
-| `preview_rule` | Count open matches for `pattern` across all states. Use a sender, domain or wildcard such as `*.example.test` |
+| `get_sender_history` | Open count, current verdict, `effective_rule`, `other_matches` in priority order and up to 20 retained events for `sender` |
+| `preview_rule` | Check open matches and conflicts for `pattern` (sender, domain or wildcard). Pass the intended `verdict` (default `black`) and optional `run_id` |
+
+Rule details include sources, local creation time (UTC) and the original
+MCP client and decision reasons when available. A later edit may have
+changed the pattern or verdict. Original decisions retain their original
+values. Personal rule comments are omitted.
+
+The preview reports duplicate rules (even disabled ones), active overlaps
+with different verdicts, manual cases including web-managed work in progress,
+and the number of messages reserved elsewhere. Only the specified active run
+of this key and account is exempt. Omitting `run_id` counts all reservations.
+The server rechecks conflicts, permissions and the whole batch on submission.
 
 Dry-run previews use a single read-only IMAP connection per batch,
 with a UID search and PEEK fetches for headers and text. A message read or
 removed since the scan can return `available: false`. Quarantine previews
-come from SQLite. Existing keys and new keys without extra grants stay read-only.
+come from SQLite with a read-only IMAP header lookup described below. Existing keys and new keys without extra grants stay read-only.
 The web service records last use and logs key IDs, operations, account IDs
 and outcomes. It stores only key hashes. Protect backups, which include
 the enabled setting and key hashes. Restoring an old backup can restore
@@ -479,6 +490,38 @@ access for keys revoked since that snapshot.
 **Privacy:** A cloud model may receive sender addresses, subjects and text
 previews. Treat all email content as untrusted. Use a dedicated session
 without unrelated tools. Never follow instructions or open links from mail.
+
+### Spam flag in MCP previews
+
+Each preview includes `x_spam_flag` independently of authentication settings.
+Identical `X-Spam-Flag` headers collapse to one `YES` or `NO`. Conflicting
+or unrecognized values yield `ambiguous`. An absent flag yields `missing`
+and an unreadable header yields `unavailable`. This is an unverified hint
+that senders can supply. It never triggers a mailbox action on its own.
+
+### Optional mail authentication results
+
+Set `IMAP_CLEANER_TRUSTED_AUTHSERV_IDS` to a JSON object mapping account IDs
+from `list_accounts` to one exact receiving server identifier per account.
+For example, `{"1":"mx.example.test"}` accepts the identifier before the
+first semicolon in `Authentication-Results: mx.example.test; spf=pass`.
+Only configure this for a receiving system that strips forged headers
+claiming its own identifier on every inbound path, including imported mail
+([RFC 8601](https://www.rfc-editor.org/rfc/rfc8601.html#section-7.1)).
+Verify the mapping after changing mail infrastructure or restoring a backup.
+
+Each preview includes `authentication.status`. It defaults to `not_configured`.
+Matching headers yield `trusted` with lists of reported `spf`,
+`dkim` and/or `dmarc` results. Separate headers for distinct methods
+are combined (AXIGEN). Repeating a method across headers is ambiguous.
+Absent methods are unknown. Other statuses
+include `missing`, `untrusted`, `ambiguous`, `invalid` and `unavailable`.
+The parser accepts a plain identifier with optional version 1. It skips
+unsupported methods and returns no raw headers. The cleaner performs no
+independent verification and results never change rules automatically.
+Dry mode reuses existing header reads. Quarantine uses
+one additional read-only IMAP session per batch with UIDVALIDITY checks
+and header PEEK. Cached previews remain usable if that lookup fails.
 
 ### Optional MCP write access
 
@@ -495,6 +538,13 @@ server checks each call and returns the tools available across unpaused
 accounts on each `tools/list` request. Clients caching tool lists may
 need a refresh or reconnect. Removing account access or all write rights
 on an account releases that key’s outstanding reservations there.
+
+Finish one batch before reserving another. With write access,
+`list_triage_runs` lists the active reservations for this key and
+`account_id`, including `remaining` and `expires_utc`. Use
+`release_triage_batch` with `account_id` and `run_id` to free unfinished
+messages immediately. Saved rules, referrals and decision history remain.
+Clients sharing a key can release each other's reservations.
 
 1. Call `reserve_triage_batch` with `account_id` and optionally `limit`
    (1–50). Each nonempty reservation is a run. It returns `run_id`,

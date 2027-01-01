@@ -42,6 +42,35 @@ final readonly class Access
         return ['enabled' => $this->enabled(), 'accounts' => $this->accounts(), 'keys' => $keys];
     }
 
+    public function reservations(int $key, int $account): array
+    {
+        return $this->db->query(
+            'SELECT r.id AS run_id,r.mode,r.created_at,r.expires_at AS expires_utc,r.reserved,COUNT(*) AS remaining
+             FROM mcp_runs r JOIN current_triage t ON t.run_id=r.id AND t.account_id=r.account_id
+             WHERE r.key_id=? AND r.account_id=? AND r.expires_at>CURRENT_TIMESTAMP AND r.disabled_at IS NULL
+             GROUP BY r.id ORDER BY r.id',
+            [$key, $account]
+        )->fetchAll();
+    }
+
+    /** Expire only the lease. Manual decisions and rule ownership survive. */
+    public function release(int $key, int $account, int $run): array
+    {
+        return $this->db->transaction(function () use ($key, $account, $run) {
+            $grant = array_find($this->accounts($key), static fn ($row) => $row['id'] === $account);
+            $lease = array_find($this->reservations($key, $account), static fn ($row) => $row['run_id'] === $run);
+            if (!$this->enabled() || !$grant || !$grant['permissions'] || $grant['mode'] === 'paused' || !$lease
+                || !$this->db->query(
+                    'UPDATE mcp_runs SET expires_at=CURRENT_TIMESTAMP WHERE id=? AND key_id=? AND account_id=?
+                     AND expires_at>CURRENT_TIMESTAMP AND disabled_at IS NULL',
+                    [$run, $key, $account]
+                )->rowCount()) {
+                throw new TriageException('Reservation unavailable or expired.');
+            }
+            return ['run_id' => $run, 'released' => $lease['remaining']];
+        });
+    }
+
     public function runs(int $before = 0): array
     {
         $runs = $this->db->query(

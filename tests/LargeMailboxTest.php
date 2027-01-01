@@ -129,16 +129,58 @@ final class LargeMailboxTest extends TestCase
         }
     }
 
+    public function testQuarantineAuthenticationUsesOnlyMatchingFolderAndValidity(): void
+    {
+        $password = getenv('IMAP_CLEANER_ENCRYPTION_PASSWORD');
+        $trusted = getenv('IMAP_CLEANER_TRUSTED_AUTHSERV_IDS');
+        putenv('IMAP_CLEANER_TRUSTED_AUTHSERV_IDS={"1":"mx.test"}');
+        putenv('IMAP_CLEANER_ENCRYPTION_PASSWORD=test-only');
+        try {
+            $vault = ImapCleaner\Storage\AccountVault::unlock($this->db, true);
+            $secret = $vault->seal('test-only', json_encode([1, 'localhost', 993, TestMailbox::USER], JSON_THROW_ON_ERROR));
+            $this->db->query("UPDATE account_settings SET mode='active',secret=?", [$secret]);
+            TestMailbox::deliver('a@a.test', "Fixture\r\nX-Spam-Flag: NO\r\nAuthentication-Results: mx.test; spf=pass");
+            $imap = TestMailbox::connect();
+            self::assertTrue(imap_mail_copy($imap, '1', 'Review'));
+            imap_close($imap);
+            $client = $this->server->open('Review', true);
+            try {
+                [$uid] = $client->unreadUids();
+                $messages = new ImapCleaner\Storage\MessageRepository($this->db, 1);
+                $reviews = new ImapCleaner\Storage\ReviewRepository($this->db, 1);
+                foreach ([['Review', $client->uidValidity], ['Review', $client->uidValidity + 1], ['INBOX', $client->uidValidity]] as [$folder, $validity]) {
+                    $reviews->open($messages->remember($folder, $validity, $uid, null), 'Cached');
+                }
+                $queue = new ImapCleaner\Mcp\Queue($this->db, 1, false);
+                $batch = $queue->batch([], false);
+                self::assertSame(['NO','unavailable','unavailable'], array_column($batch['items'], 'x_spam_flag'));
+                putenv('IMAP_CLEANER_TRUSTED_AUTHSERV_IDS');
+                $single = $queue->batch(['message' => $batch['items'][0]['message']], true);
+                self::assertSame('NO', $single['x_spam_flag']);
+                self::assertSame('not_configured', $single['authentication']['status']);
+                self::assertSame(['trusted','unavailable','unavailable'], array_column(array_column($batch['items'], 'authentication'), 'status'));
+                self::assertSame([$uid], $client->unreadUids());
+            } finally {
+                $client->disconnect();
+            }
+        } finally {
+            putenv('IMAP_CLEANER_TRUSTED_AUTHSERV_IDS'.($trusted === false ? '' : '='.$trusted));
+            putenv('IMAP_CLEANER_ENCRYPTION_PASSWORD'.($password === false ? '' : '='.$password));
+        }
+    }
+
     public function testMcpDryRunWithImapPreviews(): void
     {
         $password = getenv('IMAP_CLEANER_ENCRYPTION_PASSWORD');
+        $trusted = getenv('IMAP_CLEANER_TRUSTED_AUTHSERV_IDS');
+        putenv('IMAP_CLEANER_TRUSTED_AUTHSERV_IDS={"1":"mx.test"}');
         putenv('IMAP_CLEANER_ENCRYPTION_PASSWORD=test-only');
         try {
             $vault = ImapCleaner\Storage\AccountVault::unlock($this->db, true);
             $secret = $vault->seal('test-only', json_encode([1, 'localhost', 993, TestMailbox::USER], JSON_THROW_ON_ERROR));
             $this->db->query('UPDATE account_settings SET secret=?', [$secret]);
             foreach (['me@a.test', 'news@b.test', 'ads@sub.c.test', 'unknown@d.test'] as $sender) {
-                TestMailbox::deliver($sender, 'Synthetic fixture');
+                TestMailbox::deliver($sender, "Synthetic fixture\r\nX-Spam-Flag: YES\r\nX-Spam-Flag: YES\r\nAuthentication-Results: mx.test; spf=pass; dkim=none; dmarc=fail");
             }
             $client = $this->server->open('INBOX', true);
             try {
@@ -169,6 +211,8 @@ final class LargeMailboxTest extends TestCase
             $decisions = [];
             foreach ($batch['items'] as $item) {
                 self::assertSame('Synthetic fixture', $item['subject']);
+                self::assertSame('YES', $item['x_spam_flag']);
+                self::assertSame(['fail'], $item['authentication']['dmarc']);
                 $rule = match ($item['sender']) {
                     'me@a.test' => ['verdict' => 'white', 'pattern' => 'me@a.test'],
                     'news@b.test' => ['verdict' => 'gray', 'pattern' => 'b.test'],
@@ -183,6 +227,7 @@ final class LargeMailboxTest extends TestCase
             self::assertSame($uids, $this->candidates());
             self::assertSame(0, $this->db->query('SELECT COUNT(*) FROM actions')->fetchColumn());
         } finally {
+            putenv('IMAP_CLEANER_TRUSTED_AUTHSERV_IDS'.($trusted === false ? '' : '='.$trusted));
             putenv('IMAP_CLEANER_ENCRYPTION_PASSWORD'.($password === false ? '' : '='.$password));
         }
     }

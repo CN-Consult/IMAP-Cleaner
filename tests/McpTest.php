@@ -64,10 +64,73 @@ final class McpTest extends TestCase
         $this->access->change(['action' => 'toggle', 'enabled' => true]);
     }
 
+    public function testReleaseOnlyOwnPendingMessagesAndKeepDecisions(): void
+    {
+        $this->writable();
+        $a = ['account_id' => 1];
+        $batch = $this->call('reserve_triage_batch', $a);
+        $run = $a + ['run_id' => $batch['run_id']];
+        $this->call('submit_triage_batch', $run + ['decisions' => [
+            (object) ['message' => $batch['items'][0]['message'], 'verdict' => 'black', 'pattern' => 'a@a.test', 'reason' => 'Spam'],
+            (object) ['message' => $batch['items'][1]['message'], 'reason' => 'Unknown'],
+        ]]);
+        self::assertSame(1, $this->call('list_triage_runs', $a)['runs'][0]['remaining']);
+        self::assertTrue($this->call('release_triage_batch', ['account_id' => 2] + $run)['result']['isError']);
+        $this->access->change(['action' => 'create', 'accounts' => [1], 'name' => 'Other', 'permissions' => [1 => ['manual']]]);
+        $owner = $this->server;
+        $this->server = new Server(SqliteStore::read($this->path), 2, $this->path);
+        self::assertSame([], $this->call('list_triage_runs', $a)['runs']);
+        self::assertTrue($this->call('release_triage_batch', $run)['result']['isError']);
+        self::assertTrue($this->call('preview_rule', $run + ['pattern' => 'nota.test'])['result']['isError']);
+        $this->server = $owner;
+        self::assertSame(1, $this->call('release_triage_batch', $run)['released']);
+        self::assertTrue($this->call('release_triage_batch', $run)['result']['isError']);
+        self::assertSame([], $this->call('list_triage_runs', $a)['runs']);
+        self::assertSame(['needs-triage' => 1, 'in-triage' => 0, 'needs-manual-triage' => 1], $this->call('get_triage_stats', $a)['states']);
+        self::assertCount(2, $this->access->runs()[0]['decisions']);
+        self::assertCount(1, $this->call('reserve_triage_batch', $a)['items']);
+        $this->db->query("INSERT INTO rules(account_id,verdict,scope,value) VALUES(1,'white','domain','a.test'),(2,'gray','domain','a.test')");
+        $history = $this->call('get_sender_history', $a + ['sender' => 'a@a.test']);
+        self::assertSame('white', $history['current_verdict']);
+        self::assertSame('a.test', $history['effective_rule']['pattern']);
+        self::assertCount(1, $history['other_matches']);
+        $spam = $history['other_matches'][0];
+        self::assertSame(['mcp:'.$run['run_id']], $spam['sources']);
+        self::assertNotEmpty($spam['created_at']);
+        self::assertSame('Client', $spam['creator']);
+        self::assertSame(['Spam'], array_column($spam['decisions'], 'reason'));
+    }
+
+    public function testRulePreviewChecksLeaseManualAndOverlappingRules(): void
+    {
+        $this->writable();
+        $a = ['account_id' => 1];
+        $batch = $this->call('reserve_triage_batch', $a + ['limit' => 2]);
+        $run = $a + ['run_id' => $batch['run_id']];
+        $this->call('reserve_triage_batch', $a);
+        $this->call('mark_for_manual_triage', $run + ['message' => $batch['items'][0]['message'], 'reason' => 'Unknown']);
+        $pattern = ['pattern' => '*.test'];
+        $preview = $this->call('preview_rule', $run + $pattern);
+        self::assertTrue($preview['has_conflicts']);
+        self::assertSame(3, $preview['matches']);
+        self::assertSame(['manual' => 1, 'other_reservations' => 1, 'rules' => []], $preview['conflicts']);
+        self::assertSame(2, $this->call('preview_rule', $a + $pattern)['conflicts']['other_reservations']);
+        self::assertFalse($this->call('preview_rule', $run + ['pattern' => '*.a.test'])['has_conflicts']);
+        $this->db->query("INSERT INTO rules(account_id,verdict,scope,value,enabled) VALUES
+            (1,'white','sender','other@deep.sub.a.test',1),(1,'black','wildcard','a.test',0),
+            (1,'gray','domain','a.test',1),(2,'white','domain','sub.a.test',1)");
+        $preview = $this->call('preview_rule', $run + ['pattern' => '*.a.test']);
+        self::assertSame(['duplicate','overlap'], array_column($preview['conflicts']['rules'], 'type'));
+        self::assertFalse($this->call('preview_rule', $run + ['pattern' => '*.a.test', 'verdict' => 'white'])['has_conflicts']);
+        $this->db->query("UPDATE mcp_runs SET expires_at=CURRENT_TIMESTAMP");
+        self::assertSame([], $this->call('list_triage_runs', $a)['runs']);
+        self::assertTrue($this->call('release_triage_batch', $run)['result']['isError']);
+    }
+
     public function testMultiListRun(): void
     {
         $this->writable();
-        self::assertCount(11, $this->rpc('tools/list')['result']['tools']);
+        self::assertCount(13, $this->rpc('tools/list')['result']['tools']);
         self::assertTrue($this->call('reserve_triage_batch', ['account_id' => 2])['result']['isError']);
         $a = ['account_id' => 1];
         $batch = $this->call('reserve_triage_batch', $a);
@@ -198,7 +261,7 @@ final class McpTest extends TestCase
         self::assertTrue($this->call('mark_for_manual_triage', $args)['result']['isError']);
         self::assertSame(3, $this->call('get_triage_stats', $a)['states']['in-triage']);
         $edit([1 => ['gray:sender'], 2 => ['manual']]);
-        self::assertCount(11, $tools());
+        self::assertCount(13, $tools());
         self::assertTrue($this->call('mark_for_manual_triage', $args)['result']['isError']);
         $edit([1 => [], 2 => []]);
         self::assertCount(7, $tools());

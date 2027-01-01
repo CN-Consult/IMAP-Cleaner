@@ -4,6 +4,7 @@ services:
     init: true
     environment:
       IMAP_CLEANER_LOG_DAYS: "${IMAP_CLEANER_LOG_DAYS:-30}"
+      IMAP_CLEANER_TRUSTED_AUTHSERV_IDS: "${IMAP_CLEANER_TRUSTED_AUTHSERV_IDS:-}"
       IMAP_CLEANER_FIXTURE: "1"
     build:
       context: .

@@ -2,17 +2,18 @@
 
 namespace ImapCleaner\Mcp;
 
-use ImapCleaner\Classification\Classifier;
 use ImapCleaner\Classification\Rule;
 use ImapCleaner\Classification\RuleMatcher;
 use ImapCleaner\Classification\Verdict;
 use ImapCleaner\Imap\ImapServer;
+use ImapCleaner\Mail\AuthenticationResults;
 use ImapCleaner\Mail\DomainRules;
 use ImapCleaner\Mail\MailAddress;
+use ImapCleaner\Mail\SpamFlag;
 use ImapCleaner\Storage\AccountSettings;
 use ImapCleaner\Storage\DryReviews;
 use ImapCleaner\Storage\ReviewRepository;
-use ImapCleaner\Storage\SqliteRuleRepository;
+use ImapCleaner\Storage\RuleManager;
 use ImapCleaner\Storage\SqliteStore;
 use LogicException;
 
@@ -41,7 +42,7 @@ final readonly class Queue
         } else {
             $this->scan = null;
             $this->context = (new ReviewRepository($db, $account))->context();
-            $this->source = 'SELECT r.id,m.sender,m.subject,r.preview,COALESCE(r.received_at,m.received_at) AS received_at,t.state,t.run_id
+            $this->source = 'SELECT r.id,m.uid,m.uid_validity,m.folder,m.sender,m.subject,r.preview,COALESCE(r.received_at,m.received_at) AS received_at,t.state,t.run_id
                 FROM reviews r JOIN messages m ON m.id=r.message_id LEFT JOIN current_triage t ON t.review_id=r.id
                 WHERE m.account_id=? AND r.decision IS NULL';
         }
@@ -99,8 +100,11 @@ final readonly class Queue
                 array_pop($rows);
             }
         }
+        $auth = AuthenticationResults::forAccount($this->account);
         if ($rows && $this->scan) {
-            $this->previews($rows);
+            $this->previews($rows, $auth);
+        } elseif ($rows) {
+            $this->quarantineHeaders($rows, $auth);
         }
         $items = [];
         foreach ($rows as $row) {
@@ -109,12 +113,42 @@ final readonly class Queue
                 'state' => $row['state'] ?? 'needs-triage', 'received_at' => $row['received_at'],
                 'subject' => mb_substr($row['subject'] ?? '', 0, 300), 'preview' => mb_substr($row['preview'] ?? '', 0, 480),
                 'available' => $row['available'] ?? true,
+                'x_spam_flag' => $row['x_spam_flag'] ?? 'unavailable',
+                'authentication' => $row['authentication'] ?? $auth->inspect(null),
             ];
         }
         return $single ? $items[0] : ['items' => $items, 'next' => $more ? end($items)['message'] : null];
     }
 
-    private function previews(array &$rows): void
+    /** Optional enrichment must not prevent access to stored quarantine previews. */
+    private function quarantineHeaders(array &$rows, AuthenticationResults $auth): void
+    {
+        try {
+            $revision = $this->db->query('SELECT revision FROM account_settings WHERE account_id=?', [$this->account])->fetchColumn();
+            [$config, , $dry] = (new AccountSettings($this->db))->configuration($this->account, $revision);
+            if ($dry) {
+                return;
+            }
+            $folder = $config->probablySpamTargetFolder;
+            $server = new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password);
+            $client = $server->open($folder, true);
+            try {
+                $valid = array_filter($rows, static fn ($row) => $row['folder'] === $folder && $row['uid_validity'] === $client->uidValidity);
+                $headers = $client->readHeaders(array_column($valid, 'uid'));
+                foreach ($valid as $index => $row) {
+                    $header = $headers[$row['uid']] ?? null;
+                    $rows[$index]['authentication'] = $auth->inspect($header);
+                    $rows[$index]['x_spam_flag'] = SpamFlag::inspect($header);
+                }
+            } finally {
+                $client->disconnect();
+            }
+        } catch (\Exception) {
+            // Missing credentials, stale settings or IMAP outage. Keep the unavailable status.
+        }
+    }
+
+    private function previews(array &$rows, AuthenticationResults $auth): void
     {
         [$config, , $dry] = (new AccountSettings($this->db))->configuration($this->account, $this->scan['settings_revision']);
         if (!$dry) {
@@ -131,6 +165,8 @@ final readonly class Queue
                 $id = $row['id'];
                 $row['available'] = isset($parts[$id]);
                 if ($row['available']) {
+                    $row['x_spam_flag'] = SpamFlag::inspect($parts[$id]['header']);
+                    $row['authentication'] = $auth->inspect($parts[$id]['header']);
                     $detail = DryReviews::preview($row['sender'], $parts[$id]['header'], $parts[$id]);
                     $row = array_replace($row, $detail);
                 }
@@ -148,9 +184,10 @@ final readonly class Queue
              WHERE e.account_id=? AND m.account_id=? AND m.sender=? ORDER BY e.id DESC LIMIT 20',
             [$this->account, $this->account, $address->value]
         )->fetchAll();
-        $rule = (new Classifier((new SqliteRuleRepository($this->db, $this->account))->all()))->match($address);
+        $rules = (new RuleManager($this->db, $this->account))->matchingHistory($address);
         return ['sender' => $address->value, 'open' => $this->query('SELECT COUNT(*) FROM q WHERE sender=?', [$address->value])->fetchColumn(),
-            'current_verdict' => $rule?->verdict->value, 'recent_events' => $events];
+            'current_verdict' => $rules[0]['verdict'] ?? null, 'effective_rule' => $rules[0] ?? null,
+            'other_matches' => array_slice($rules, 1), 'recent_events' => $events];
     }
 
     public function summary(string $domain): array
@@ -167,18 +204,30 @@ final readonly class Queue
             'top_senders' => array_slice($senders, 0, 20)];
     }
 
-    public function previewRule(string $pattern): array
+    public function previewRule(string $pattern, string $verdict = 'black', ?int $run = null): array
     {
-        $rule = str_contains($pattern, '@') ? Rule::sender(Verdict::Spam, new MailAddress($pattern)) : Rule::domain(Verdict::Spam, $pattern);
+        $list = Verdict::from($verdict);
+        $rule = str_contains($pattern, '@') ? Rule::sender($list, new MailAddress($pattern)) : Rule::domain($list, $pattern);
         $matcher = new RuleMatcher();
         $matcher->add($rule);
-        $matches = $senders = 0;
-        foreach ($this->query('SELECT sender,COUNT(*) AS n FROM q WHERE sender IS NOT NULL GROUP BY sender') as $row) {
-            if ($matcher->match(new MailAddress($row['sender']))) {
-                $matches += $row['n'];
-                ++$senders;
+        $matches = $manual = $reserved = 0;
+        $senders = [];
+        foreach ($this->candidates() as $row) {
+            if (!$row['sender'] || !$matcher->match(new MailAddress($row['sender']))) {
+                continue;
+            }
+            ++$matches;
+            $senders[$row['sender']] = true;
+            if ($row['run_id'] !== null) {
+                $reserved += (int) ($row['run_id'] !== $run);
+            } elseif ($row['state'] !== 'needs-triage') {
+                ++$manual;
             }
         }
-        return ['pattern' => $pattern, 'matches' => $matches, 'distinct_senders' => $senders, 'broad' => $rule->isBroad()];
+        $rules = (new RuleManager($this->db, $this->account))->conflicts($rule);
+        return ['pattern' => $pattern, 'verdict' => $verdict, 'matches' => $matches,
+            'distinct_senders' => count($senders), 'broad' => $rule->isBroad(),
+            'has_conflicts' => (bool) ($rules || $manual || $reserved),
+            'conflicts' => ['manual' => $manual, 'other_reservations' => $reserved, 'rules' => $rules]];
     }
 }

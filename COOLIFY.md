@@ -32,6 +32,7 @@ on port 8080. Terminate HTTPS at the internal reverse proxy.
    | `IMAP_CLEANER_WEB_PASSWORD` | Required dashboard password |
    | `IMAP_CLEANER_ENCRYPTION_PASSWORD` | Required secret for encrypted IMAP logins. Preserve across deployments and restores |
    | `IMAP_CLEANER_SECURE_COOKIE` | Defaults to `1`. Keep enabled behind HTTPS |
+   | `IMAP_CLEANER_TRUSTED_AUTHSERV_IDS` | Optional JSON mapping for [MCP mail authentication results](README.md#optional-mail-authentication-results). Leave unset unless your receiver removes forged headers |
    | `IMAP_CLEANER_LOG_DAYS` | Optional activity retention, default 30 days |
 
 5. Configure the internal HTTPS hostname and certificate. Restrict access

@@ -56,6 +56,11 @@ final readonly class RuleManager
     {
         $rows = $this->rows();
         $revision = $this->revision($rows);
+        return ['revision' => $revision, 'items' => self::withConflicts($rows)];
+    }
+
+    private static function withConflicts(array $rows): array
+    {
         $index = [];
         foreach ($rows as $i => $row) {
             $rows[$i]['sources'] = json_decode($row['sources'], true, flags: JSON_THROW_ON_ERROR);
@@ -88,7 +93,36 @@ final readonly class RuleManager
                 $rows[$j]['conflicts'][] = $row['id'];
             }
         }
-        return ['revision' => $revision, 'items' => $rows];
+        return $rows;
+    }
+
+    private static function details(array $row): array
+    {
+        return [
+            'id' => $row['id'], 'scope' => $row['scope'], 'verdict' => $row['verdict'],
+            'pattern' => ($row['scope'] === 'wildcard' ? '*.' : '').$row['value'],
+            'enabled' => (bool) $row['enabled'],
+        ];
+    }
+
+    /** Preview the same overlap check as submit, without inserting a rule. */
+    public function conflicts(Rule $candidate): array
+    {
+        $rows = $this->rows();
+        $rows[] = ['id' => 0, 'enabled' => 1, 'scope' => $candidate->scope->value,
+            'value' => $candidate->value, 'verdict' => $candidate->verdict->value, 'sources' => '[]'];
+        $rows = self::withConflicts($rows);
+        $ids = array_flip(array_pop($rows)['conflicts']);
+        $conflicts = [];
+        foreach ($rows as $row) {
+            if (isset($ids[$row['id']])) {
+                $conflicts[] = self::details($row) + ['type' => 'overlap'];
+            } elseif ($row['scope'] === $candidate->scope->value && $row['value'] === $candidate->value
+                && $row['verdict'] === $candidate->verdict->value) {
+                $conflicts[] = self::details($row) + ['type' => 'duplicate'];
+            }
+        }
+        return $conflicts;
     }
 
     private static function address(string $address): MailAddress
@@ -102,21 +136,41 @@ final readonly class RuleManager
 
     public function test(string $address): array
     {
-        $sender = self::address($address);
-        $rules = $ids = [];
         $rows = $this->rows();
+        return ['matches' => array_column(self::matching($rows, self::address($address)), 'id'), 'revision' => $this->revision($rows)];
+    }
+
+    public function matchingHistory(MailAddress $sender): array
+    {
+        $result = [];
+        foreach (self::matching($this->rows(), $sender) as $row) {
+            $history = $this->history($row['id']);
+            $result[] = self::details($row) + [
+                'sources' => json_decode($row['sources'], true, flags: JSON_THROW_ON_ERROR),
+                'created_at' => $row['created_at'], 'creator' => $history[0]['client'] ?? null,
+                'decisions' => array_map(static fn ($item) => array_intersect_key($item, array_flip([
+                    'run_id', 'client', 'created_at', 'pattern', 'verdict', 'reason',
+                ])), $history),
+            ];
+        }
+        return $result;
+    }
+
+    private static function matching(array $rows, MailAddress $sender): array
+    {
+        $rules = $ids = [];
         foreach ($rows as $row) {
             if ($row['enabled']) {
                 $rule = SqliteRuleRepository::hydrate($row);
                 $rules[] = $rule;
-                $ids[spl_object_id($rule)] = $row['id'];
+                $ids[spl_object_id($rule)] = $row;
             }
         }
         $matches = [];
         foreach ((new Classifier($rules))->matches($sender) as $match) {
             $matches[] = $ids[spl_object_id($match)];
         }
-        return ['matches' => $matches, 'revision' => $this->revision($rows)];
+        return $matches;
     }
 
     public static function inspect(array $data): array
