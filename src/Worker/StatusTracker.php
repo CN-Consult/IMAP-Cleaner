@@ -76,6 +76,12 @@ class StatusTracker
         $this->heartbeat(true);
     }
 
+    public function scanContext(): string
+    {
+        $progress = $this->status->progress ?? null;
+        return 'Scan exception during '.$this->status->status.($progress ? " ({$progress['done']}/{$progress['total']})" : '');
+    }
+
     public function failure(bool $connection, \Exception $error): string
     {
         $reason = $connection ? 'IMAP connection failed' : match ($this->status->status) {
@@ -86,6 +92,13 @@ class StatusTracker
         };
         if ($error instanceof \ImapCleaner\Imap\ImapFailure) {
             $reason = $error->getMessage();
+        }
+        if ($error instanceof \PDOException) {
+            $reason = match ((int) ($error->errorInfo[1] ?? 0)) {
+                5, 6 => 'SQLite database is busy or locked',
+                13 => 'SQLite storage is full',
+                default => 'Database operation failed. Check the container logs',
+            };
         }
         if ($error instanceof ScanBoundaryChanged) {
             $reason = 'Mailbox identity changed. Pause and reset the new arrivals starting point in Accounts.';

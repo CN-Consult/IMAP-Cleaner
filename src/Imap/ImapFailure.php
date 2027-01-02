@@ -4,15 +4,20 @@ namespace ImapCleaner\Imap;
 
 use RuntimeException;
 
-/** Only fixed messages may reach the UI or logs. Server replies can contain credentials. */
+/** Only fixed messages may reach the UI. Server replies can contain credentials. */
 final class ImapFailure extends RuntimeException
 {
-    private function __construct(string $reason, public readonly bool $connection)
+    private function __construct(string $reason, public readonly bool $connection, ?\Throwable $cause = null, public readonly string $context = '')
     {
-        parent::__construct($reason);
+        parent::__construct($reason, 0, $cause);
     }
 
-    public static function diagnose(#[\SensitiveParameter] string $detail, string $stage, bool $connection = false): self
+    public static function operation(string $reason, ?\Throwable $cause = null, string $context = ''): self
+    {
+        return new self($reason, $cause instanceof \DirectoryTree\ImapEngine\Exceptions\ImapConnectionException, $cause, $context);
+    }
+
+    public static function diagnose(#[\SensitiveParameter] string $detail, string $stage, bool $connection = false, ?\Throwable $cause = null): self
     {
         $reason = match (true) {
             (bool) preg_match('/getaddrinfo|name or service not known|name resolution|unknown host|no such host|host not found|php_network_getaddresses/i', $detail)
@@ -37,6 +42,6 @@ final class ImapFailure extends RuntimeException
             $stage === 'capability' => 'IMAP server capabilities could not be read',
             default => 'IMAP connection failed. Check the server, TLS port and login',
         };
-        return new self($reason, $connection);
+        return new self($reason, $connection, $cause, $stage);
     }
 }

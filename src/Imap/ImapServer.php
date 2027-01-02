@@ -8,13 +8,14 @@ final readonly class ImapServer implements MailServer
         private string $host,
         private int $port,
         private string $user,
-        #[\SensitiveParameter] private string $password
+        #[\SensitiveParameter] private string $password,
+        private ?\ImapCleaner\Storage\MoveJournal $journal = null
     ) {
     }
 
     public function open(string $folder, bool $readOnly = false): MailboxSession
     {
-        return MailboxSession::open($this->host, $this->port, $this->user, $this->password, $folder, $readOnly);
+        return MailboxSession::open($this->host, $this->port, $this->user, $this->password, $folder, $readOnly, $this->journal);
     }
 
     public function folders(bool $counts): iterable

@@ -24,6 +24,20 @@ final class ImapFailureTest extends TestCase
         }
     }
 
+    public function testDiagnosticsIncludeCauseWithoutCredentials(): void
+    {
+        try {
+            MailboxSession::open('localhost', 993, 'cleaner@example.test', 'wrong-test-password', 'INBOX', true);
+            self::fail('Expected login rejection');
+        } catch (ImapFailure $e) {
+            $log = \ImapCleaner\Worker\FailureLog::format('connecting', $e);
+            self::assertStringContainsString('ImapCommandException', $log);
+            self::assertStringContainsString('MailboxSession.php:', $log);
+            self::assertStringNotContainsString('wrong-test-password', $log);
+            self::assertStringNotContainsString('cleaner@example.test', $log);
+        }
+    }
+
     public function testWorkerLoginFailure(): void
     {
         $this->expectException(ImapFailure::class);

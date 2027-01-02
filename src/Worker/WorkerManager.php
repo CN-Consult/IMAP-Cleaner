@@ -95,7 +95,8 @@ final readonly class WorkerManager
         if ($managed) {
             try {
                 AccountVault::unlock($this->db, !$this->dry);
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
+                error_log(FailureLog::format('Account initialization failed', $e));
                 $locked = true;
                 $this->output->writeln('Accounts locked. Check IMAP_CLEANER_ENCRYPTION_PASSWORD and restart.');
             }

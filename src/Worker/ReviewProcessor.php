@@ -116,8 +116,11 @@ final readonly class ReviewProcessor
                 $count += (int) $moved;
             } catch (\Exception $e) {
                 $this->reviews->actionState($id, 'failed', null, $target);
+                if ($failure) {
+                    error_log(FailureLog::format("Additional quarantine action failure uid=$uid", $e));
+                }
                 $failure ??= $e;
-                if ($e instanceof \DirectoryTree\ImapEngine\Exceptions\ImapConnectionException) {
+                if ($e instanceof \DirectoryTree\ImapEngine\Exceptions\ImapConnectionException || ($e instanceof \ImapCleaner\Imap\ImapFailure && $e->connection)) {
                     break;
                 }
             }

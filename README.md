@@ -54,11 +54,25 @@ Rebuild after editing files. With local PHP 8.5 and dependencies installed,
 `composer format` applies PSR-12 to the working tree. Changes made inside
 a disposable container disappear when it exits.
 
-The worker uses IMAPEngine over verified TLS for UID operations. It needs
-IMAP MOVE to move mail. Age-based cleanup requires UIDPLUS for targeted
-UID EXPUNGE. IMAP4rev2 includes both features. Missing capabilities stop
-the corresponding operation. PECL imap is still used for folder listing,
-MIME decoding and test setup.
+The worker uses IMAPEngine over verified TLS for UID operations.
+**Accounts → Edit → Test & load folders** shows the capabilities advertised
+after login. The test examines INBOX read-only and does not check write
+permissions on individual destinations. Native UID MOVE is preferred.
+With UIDPLUS alone the worker uses UID COPY, UID STORE and targeted
+UID EXPUNGE. Age-based cleanup requires UIDPLUS. IMAP4rev2 includes both.
+PECL imap is still used for folder listing, MIME decoding and test setup.
+
+SQLite tracks unfinished fallback moves by account, folder, UIDVALIDITY
+and UID. A confirmed copy can resume without copying again. If the COPY
+reply was lost, the worker leaves the original alone and blocks retries
+for that UID. Pause the account, check source and destination and resolve
+the message manually in your mail client. Once the source UID is gone,
+the next active scan clears the entry. A failed transfer can leave a copy
+in both folders. The worker never issues an unrestricted EXPUNGE.
+
+Check container logs for the scan phase, exception chain, stack locations
+and move context (UID, source and destination). Keep those logs private.
+The dashboard and activity log show shorter error summaries.
 
 To test the production image locally with Python 3 and Docker, run
 

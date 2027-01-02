@@ -18,6 +18,7 @@ use ImapCleaner\Storage\SqliteRuleRepository;
 use ImapCleaner\Storage\SqliteStore;
 use ImapCleaner\Storage\ActivityLog;
 use ImapCleaner\Worker\StatusTracker;
+use ImapCleaner\Worker\FailureLog;
 use ImapCleaner\Commands\ContinuousCleaner\Webserver;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionException;
 use Symfony\Component\Console\Input\InputInterface;
@@ -110,7 +111,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
         $prompt = $_input->getOption('interactive')
             ? new ConsoleDecisionPrompt(new WorkerQuestionHelper($statusTracker, $shutdown), $_input, $_output)
             : null;
-        $server = new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password);
+        $server = new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password, $dry ? null : new \ImapCleaner\Storage\MoveJournal($db, $id));
         $processor = $dry ? null : new ReviewProcessor($db, $id, $config, $server, $statusTracker, $shutdown);
         $scanner = new MailboxScanner(
             $config,
@@ -156,6 +157,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
             } catch (\Symfony\Component\Console\Exception\MissingInputException $e) {
                 throw $e;
             } catch (\Exception $e) {
+                $_output->writeln(FailureLog::format($statusTracker->scanContext(), $e), OutputInterface::OUTPUT_RAW);
                 $wait = $retry;
                 $retry = min(60, $retry * 2);
                 $connection = $e instanceof ImapConnectionException || ($e instanceof \ImapCleaner\Imap\ImapFailure && $e->connection);
@@ -164,8 +166,8 @@ class ContinuousCleanerCommand extends BaseImapCommand
                 $statusTracker->schedule($wait, $connection ? 'reconnecting' : 'retrying');
                 try {
                     $log?->write('error', $reason." · retry in $wait seconds");
-                } catch (\PDOException) {
-                    $_output->writeln('Could not write activity log.');
+                } catch (\PDOException $logError) {
+                    $_output->writeln(FailureLog::format('Could not write activity log', $logError), OutputInterface::OUTPUT_RAW);
                 }
                 $_output->writeln("Scan failed: $reason. Retrying in $wait seconds.", OutputInterface::OUTPUT_RAW);
             }

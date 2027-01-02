@@ -180,7 +180,15 @@ $(function () {
         try {
             const data = await api(input);
             options(data.folders);
-            el('result').textContent = 'Connected · ' + data.folders.length + ' folders';
+            const {move, uidplus, mode} = data.capabilities;
+            const result = el('result');
+            result.textContent = 'Connected · ' + data.folders.length + ' folders\n' +
+                'MOVE ' + (move ? '✓' : '–') + ' · UIDPLUS ' + (uidplus ? '✓' : '–');
+            const method = document.createElement('strong');
+            method.textContent = {move:'Native UID MOVE', copy:'UID COPY + UID EXPUNGE',
+                unsupported:'Moves unavailable. Requires MOVE or UIDPLUS.'}[mode];
+            if (mode === 'unsupported') method.className = 'text-danger';
+            result.append(method);
         } catch (error) {
             showError(error.message);
             el('result').textContent = '';

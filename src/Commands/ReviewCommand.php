@@ -45,7 +45,7 @@ final class ReviewCommand extends Command
         $account = $this->operation === 'process'
             ? $accounts->initialize($config)
             : $accounts->lookup($config) ?? throw new \RuntimeException('Run review:process to initialize this account');
-        $server = new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password);
+        $server = new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password, new \ImapCleaner\Storage\MoveJournal($db, $account));
         $processor = new ReviewProcessor($db, $account, $config, $server);
         $reviews = $processor->reviews;
         if ($this->operation === 'process') {

@@ -45,6 +45,78 @@ final class LargeMailboxTest extends TestCase
         $this->cache = new ScanCache($this->db, 1, 'INBOX');
     }
 
+    public function testUidPlusFallbackAndRestart(): void
+    {
+        foreach (['Foreign', 'Normal', 'Copied', 'Deleting', 'Unknown'] as $subject) {
+            TestMailbox::deliver('test@example.test', $subject);
+        }
+        $journal = new \ImapCleaner\Storage\MoveJournal($this->db, 1);
+        $server = new ImapServer('localhost', 993, TestMailbox::USER, 'test-only', $journal);
+        $client = $server->open('INBOX');
+        $extensions = new ReflectionProperty($client, 'extensions');
+        $extensions->setValue($client, ['UIDPLUS']);
+        self::assertSame('copy', $client->transferCapabilities()['mode']);
+        [$foreign, $normal, $copied, $deleting, $unknown] = $client->unreadUids();
+        $validity = $client->uidValidity;
+        $client->store('\\Deleted', $foreign);
+        $client->moveOne($normal, 'Spam');
+        foreach ([$copied, $deleting] as $uid) {
+            $journal->prepare('INBOX', $validity, $uid, 'Spam', fn () => $client->copy('Spam', $uid));
+        }
+        $journal->deleting('INBOX', $validity, $deleting);
+        $client->store('\\Deleted', $deleting);
+        try {
+            $journal->prepare('INBOX', $validity, $unknown, 'Spam', fn () => throw new RuntimeException('Timeout'));
+            self::fail('Expected timeout');
+        } catch (RuntimeException $error) {
+            self::assertSame('Timeout', $error->getMessage());
+        }
+        $client->disconnect();
+        $client = $server->open('INBOX', true);
+        self::assertCount(3, $journal->pending('INBOX', $validity));
+        $client->disconnect();
+        $client = $server->open('INBOX');
+        self::assertCount(2, $journal->pending('INBOX', $validity));
+        $client->moveOne($copied, 'Spam');
+        try {
+            $client->moveOne($unknown, 'Spam');
+            self::fail('Ambiguous COPY was repeated');
+        } catch (\ImapCleaner\Imap\ImapFailure $e) {
+            self::assertStringContainsString('verification', $e->getMessage());
+        }
+        $client->disconnect();
+        self::assertSame(['Foreign','Unknown'], TestMailbox::subjects('INBOX'));
+        self::assertSame(['Normal','Copied','Deleting'], TestMailbox::subjects('Spam'));
+        $client = $server->open('Spam');
+        $extensions->setValue($client, ['UIDPLUS']);
+        self::assertTrue($client->moveReviewed($client->activeUids()[0], 'INBOX', true));
+        $client->disconnect();
+        self::assertSame([$unknown], $this->server->open('INBOX', true)->unreadUids());
+    }
+
+    public function testMissingExtensionAndRejectedCopy(): void
+    {
+        TestMailbox::deliver('test@example.test', 'Stay');
+        $journal = new \ImapCleaner\Storage\MoveJournal($this->db, 1);
+        $client = (new ImapServer('localhost', 993, TestMailbox::USER, 'test-only', $journal))->open('INBOX');
+        $extensions = new ReflectionProperty($client, 'extensions');
+        $uid = $client->unreadUids()[0];
+        foreach ([['IMAP4REV1'], ['UIDPLUS']] as $caps) {
+            $extensions->setValue($client, $caps);
+            try {
+                $client->moveOne($uid, 'NoSuchMailbox');
+                self::fail('Move must fail');
+            } catch (\ImapCleaner\Imap\ImapFailure $e) {
+                self::assertStringContainsString($caps === ['UIDPLUS'] ? 'UID COPY' : 'MOVE or UIDPLUS', $e->getMessage());
+            }
+            self::assertSame([], $journal->pending('INBOX', $client->uidValidity));
+            self::assertTrue($client->isUnread($uid));
+        }
+        $extensions->setValue($client, ['IMAP4REV2']);
+        self::assertSame('move', $client->transferCapabilities()['mode']);
+        $client->disconnect();
+    }
+
     private function candidates(): array
     {
         $client = $this->server->open('INBOX', true);

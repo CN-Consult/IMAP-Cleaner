@@ -177,6 +177,9 @@ final class CleanerTest extends TestCase
         try {
             $this->waitForSleep($worker);
             self::assertStringContainsString('Scan failed', $worker->getOutput());
+            self::assertStringContainsString('UID MOVE uid=', $worker->getOutput());
+            self::assertStringContainsString('ImapCommandException', $worker->getOutput());
+            self::assertStringNotContainsString('test-only', $worker->getOutput());
             self::assertSame(['Preserve me'], TestMailbox::subjects('INBOX'));
             self::assertSame(0, SqliteStore::read($this->path)->query('SELECT COUNT(*) FROM statistics')->fetchColumn());
             self::assertSame('retrying', json_decode(file_get_contents('data/status.json'))->status);
@@ -553,7 +556,9 @@ final class CleanerTest extends TestCase
             ];
             $first = ['email' => TestMailbox::USER] + $config;
             $this->fetch($api, $cookie, $first, '', 403);
-            self::assertEqualsCanonicalizing(['INBOX','Spam','Graylist','Review'], $post(['action' => 'test'] + $first)['folders']);
+            $test = $post(['action' => 'test'] + $first);
+            self::assertEqualsCanonicalizing(['INBOX','Spam','Graylist','Review'], $test['folders']);
+            self::assertSame(['move' => true, 'uidplus' => true, 'mode' => 'move'], $test['capabilities']);
             $failure = $post(['action' => 'test', 'password' => 'incorrect-secret'] + $first, 422);
             self::assertStringContainsString('authentication failed', $failure['error']);
             self::assertStringNotContainsString('incorrect-secret', $failure['error']);

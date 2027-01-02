@@ -5,6 +5,7 @@ namespace ImapCleaner\Imap;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
 use DirectoryTree\ImapEngine\Support\Str;
+use ImapCleaner\Storage\MoveJournal;
 use RuntimeException;
 
 /** UID operations on one selected folder. Never send CLOSE or unscoped EXPUNGE. */
@@ -16,11 +17,15 @@ final class MailboxSession extends ImapConnection implements ImapClient
     private string $folder;
     private bool $readOnly;
 
-    public static function open(string $server, int $port, string $user, #[\SensitiveParameter] string $password, string $folder, bool $readOnly = false): self
+    private ?MoveJournal $journal = null;
+    private array $unfinished = [];
+
+    public static function open(string $server, int $port, string $user, #[\SensitiveParameter] string $password, string $folder, bool $readOnly = false, ?MoveJournal $journal = null): self
     {
         $stream = new ImapStream();
         $session = new self($stream);
         $session->folder = $folder;
+        $session->journal = $journal;
         $session->readOnly = $readOnly;
         $stage = 'connect';
         error_clear_last();
@@ -34,12 +39,19 @@ final class MailboxSession extends ImapConnection implements ImapClient
             $stage = 'select';
             $responses = $readOnly ? $session->examine($folder) : $session->select($folder);
             foreach ($responses as $line) {
+                if (preg_match('/\[READ-ONLY\]/i', (string) $line)) {
+                    $session->readOnly = true;
+                }
                 if (preg_match('/\[UIDNEXT (\d+)\]/i', (string) $line, $match)) {
                     $session->next = (int) $match[1];
                 }
                 if (preg_match('/\[UIDVALIDITY (\d+)\]/i', (string) $line, $match)) {
                     $session->uidValidity = (int) $match[1];
                 }
+            }
+            $stage = 'recovery';
+            if (!$session->readOnly && $journal && $session->uidValidity) {
+                $session->recoverDeletes();
             }
             return $session;
         } catch (\Throwable $e) {
@@ -48,10 +60,10 @@ final class MailboxSession extends ImapConnection implements ImapClient
                 $detail .= ' '.(error_get_last()['message'] ?? '');
             }
             $session->disconnect();
-            if (!$e instanceof \Exception) {
+            if ($stage === 'recovery' || !$e instanceof \Exception) {
                 throw $e;
             }
-            throw ImapFailure::diagnose($detail, $stage, $e instanceof \DirectoryTree\ImapEngine\Exceptions\ImapConnectionException);
+            throw ImapFailure::diagnose($detail, $stage, $e instanceof \DirectoryTree\ImapEngine\Exceptions\ImapConnectionException, $e);
         }
     }
 
@@ -164,10 +176,42 @@ final class MailboxSession extends ImapConnection implements ImapClient
         return $headers;
     }
 
+    public function transferCapabilities(): array
+    {
+        $rev2 = in_array('IMAP4REV2', $this->extensions, true);
+        $move = $rev2 || in_array('MOVE', $this->extensions, true);
+        $uidplus = $rev2 || in_array('UIDPLUS', $this->extensions, true);
+        return ['move' => $move, 'uidplus' => $uidplus, 'mode' => $move ? 'move' : ($uidplus ? 'copy' : 'unsupported')];
+    }
+
+    private function recoverDeletes(): void
+    {
+        foreach ($this->journal->pending($this->folder, $this->uidValidity) as $row) {
+            $uid = $row['uid'];
+            if (!$this->findUids(['UID', (string) $uid])) {
+                $this->journal->forget($this->folder, $this->uidValidity, $uid);
+            } elseif ($row['phase'] === 'deleting' && $this->findUids(['UID', (string) $uid, 'DELETED'])) {
+                // STORE succeeded before disconnect. UNDELETED scans would miss this UID.
+                try {
+                    $this->requireExtension('UIDPLUS');
+                    $this->expungeSet((string) $uid);
+                } catch (\Exception $e) {
+                    throw ImapFailure::operation('IMAP UID EXPUNGE recovery failed', $e, "uid=$uid validity=$this->uidValidity source=$this->folder");
+                }
+                $this->journal->forget($this->folder, $this->uidValidity, $uid);
+            } else {
+                $this->unfinished[$uid] = true;
+            }
+        }
+    }
+
     private function requireExtension(string $name): void
     {
-        if ($this->readOnly || (!in_array($name, $this->extensions, true) && !in_array('IMAP4REV2', $this->extensions, true))) {
-            throw new RuntimeException("Cannot safely modify mailbox. Requires writable access and IMAP $name.");
+        if ($this->readOnly) {
+            throw ImapFailure::operation('IMAP mailbox is read-only. Check write permissions');
+        }
+        if (!$this->transferCapabilities()[strtolower($name)]) {
+            throw ImapFailure::operation("IMAP server does not support $name");
         }
     }
 
@@ -185,27 +229,58 @@ final class MailboxSession extends ImapConnection implements ImapClient
 
     private function moveChecked(int $uid, string $target, bool $unreadOnly, bool $markSeen): bool
     {
-        $this->requireExtension('MOVE');
-        if ($target === '' || strcasecmp($target, $this->folder) === 0) {
-            throw new RuntimeException('Invalid move destination.');
-        }
-        $criteria = ['UID', (string) $uid, 'UNDELETED'];
-        if ($unreadOnly) {
-            $criteria[] = 'UNSEEN';
-        }
-        if (!$this->findUids($criteria)) {
-            return false;
-        }
-        if ($markSeen) {
-            // A one-time release must not re-enter quarantine on the next unread scan.
-            $this->store('\\Seen', $uid);
-            if (!$this->findUids([...$criteria, 'SEEN'])) {
-                throw new RuntimeException("Unable to mark UID $uid as read");
+        $stage = 'move preflight';
+        try {
+            $mode = isset($this->unfinished[$uid]) ? 'copy' : $this->transferCapabilities()['mode'];
+            if ($mode === 'unsupported') {
+                throw ImapFailure::operation('Cannot move messages. IMAP MOVE or UIDPLUS required');
             }
-        }
-        $this->move($target, $uid);
-        if ($this->findUids(['UID', (string) $uid])) {
-            throw new RuntimeException("UID $uid still in source after MOVE.");
+            $this->requireExtension($mode === 'move' ? 'MOVE' : 'UIDPLUS');
+            if ($target === '' || strcasecmp($target, $this->folder) === 0) {
+                throw ImapFailure::operation('Invalid IMAP move destination');
+            }
+            $stage = 'UID SEARCH';
+            $criteria = ['UID', (string) $uid, 'UNDELETED'];
+            if ($unreadOnly) {
+                $criteria[] = 'UNSEEN';
+            }
+            if (!$this->findUids($criteria)) {
+                return false;
+            }
+            if ($markSeen) {
+                // A one-time release must not re-enter quarantine on the next unread scan.
+                $stage = 'UID STORE seen';
+                $this->store('\\Seen', $uid);
+                if (!$this->findUids([...$criteria, 'SEEN'])) {
+                    throw new RuntimeException("Unable to mark UID $uid as read");
+                }
+            }
+            $stage = 'UID MOVE';
+            if ($mode === 'move') {
+                $this->move($target, $uid);
+                if ($this->findUids(['UID', (string) $uid])) {
+                    throw new RuntimeException("UID $uid still in source after MOVE.");
+                }
+            } else {
+                if (!$this->journal || !$this->uidValidity) {
+                    throw ImapFailure::operation('UIDPLUS moves require a move journal and UIDVALIDITY');
+                }
+                $stage = 'UID COPY';
+                $this->journal->prepare($this->folder, $this->uidValidity, $uid, $target, fn () => $this->copy($target, $uid));
+                $stage = 'post-copy verification';
+                if (!$this->findUids($criteria)) {
+                    throw ImapFailure::operation('Source message changed after IMAP copy');
+                }
+                $this->journal->deleting($this->folder, $this->uidValidity, $uid);
+                $stage = 'UID STORE';
+                $this->store('\\Deleted', $uid);
+                $stage = 'UID EXPUNGE';
+                $this->expungeSet((string) $uid);
+                $this->journal->forget($this->folder, $this->uidValidity, $uid);
+            }
+        } catch (\Exception $e) {
+            $reason = $e instanceof ImapFailure ? $e->getMessage() : "IMAP $stage failed";
+            throw ImapFailure::operation($reason, $e, "$stage uid=$uid validity=$this->uidValidity source=$this->folder target=$target");
         }
         return true;
     }
@@ -215,6 +290,11 @@ final class MailboxSession extends ImapConnection implements ImapClient
         $this->requireExtension('UIDPLUS');
         $set = Str::set($uids);
         $this->store('\\Deleted', $uids);
+        $this->expungeSet($set);
+    }
+
+    private function expungeSet(string $set): void
+    {
         $this->send('UID EXPUNGE', [$set], $tag);
         $this->assertTaggedResponse($tag);
         if ($this->findUids(['UID', $set])) {

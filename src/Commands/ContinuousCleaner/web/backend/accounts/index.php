@@ -41,12 +41,12 @@ try {
     $settings = new AccountSettings($db);
     if (($input['action'] ?? '') === 'test') {
         try {
-            $folders = $settings->folders($input, $vault);
-            accountResponse(compact('folders'));
+            accountResponse($settings->testConnection($input, $vault));
         } catch (\ImapCleaner\Imap\ImapFailure $e) {
-            error_log('Account connection test: '.$e->getMessage());
+            error_log(\ImapCleaner\Worker\FailureLog::format('Account connection test', $e));
             accountResponse(['error' => $e->getMessage().'.'], 422);
         } catch (RuntimeException | ErrorException $e) {
+            error_log(\ImapCleaner\Worker\FailureLog::format('Account connection test', $e));
             accountResponse(['error' => 'IMAP connection failed. Check host, TLS certificate and login.'], 422);
         }
     }
@@ -58,5 +58,6 @@ try {
 } catch (JsonException | TypeError | ValueError $e) {
     accountResponse(['error' => 'Check account settings.'], 422);
 } catch (Throwable $e) {
+    error_log(\ImapCleaner\Worker\FailureLog::format('Account settings', $e));
     accountResponse(['error' => 'Settings unavailable. Check storage and the encryption password.'], 503);
 }

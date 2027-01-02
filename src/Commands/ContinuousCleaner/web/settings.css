@@ -64,3 +64,6 @@ body[data-empty="1"] .rq-link, body[data-empty="1"] .dashboard { display: none !
 .mc-run summary { cursor: pointer; font-weight: 600; }
 .mc-run summary span { font-weight: 400; margin: .25rem 0 .25rem 1rem; }
 .mc-entry { font-size: .9rem; margin-left: 1rem; }
+
+#ac-result { white-space: pre-line; }
+#ac-result strong { display: block; }

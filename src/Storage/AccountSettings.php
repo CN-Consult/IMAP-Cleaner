@@ -106,13 +106,19 @@ final readonly class AccountSettings
         return [$server, $port, $email, $password];
     }
 
-    public function folders(#[\SensitiveParameter] array $input, AccountVault $vault): array
+    public function testConnection(#[\SensitiveParameter] array $input, AccountVault $vault): array
     {
         $server = new ImapServer(...$this->connection($input, $vault));
         imap_timeout(IMAP_OPENTIMEOUT, 6);
         imap_timeout(IMAP_READTIMEOUT, 6);
         try {
-            return array_map('strval', array_keys(iterator_to_array($server->folders(false))));
+            $folders = array_map('strval', array_keys(iterator_to_array($server->folders(false))));
+            $session = $server->open('INBOX', true);
+            try {
+                return ['folders' => $folders, 'capabilities' => $session->transferCapabilities()];
+            } finally {
+                $session->disconnect();
+            }
         } finally {
             imap_errors();
             imap_alerts();
