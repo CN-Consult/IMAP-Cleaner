@@ -46,8 +46,9 @@ class StatusTracker
         $this->saveStatus();
     }
 
-    public function publishWorkers(array $workers, bool $dry, bool $stopped = false, bool $managed = false, bool $locked = false): void
+    public function publishWorkers(array $workers, bool $dry, bool $stopped = false, bool $managed = false, bool $locked = false, bool $busy = false): void
     {
+        $this->status->databaseBusy = $busy;
         $this->status->managed = $managed;
         $this->status->locked = $locked;
         $this->status->accounts = array_column($workers, 'account');
@@ -65,6 +66,16 @@ class StatusTracker
         $this->heartbeat($done === $total);
     }
 
+    public function reviewStage(string $stage, int $done = 0, int $total = 0): void
+    {
+        $changed = ($this->status->reviewProgress['stage'] ?? null) !== $stage;
+        $this->status->reviewProgress = compact('stage', 'done', 'total');
+        if ($stage === 'sync') {
+            $this->status->quarantineRemaining = $total - $done;
+        }
+        $this->heartbeat($changed || $done === $total);
+    }
+
     public function simulation(array $counts): void
     {
         $this->status->simulation = $counts;
@@ -78,8 +89,10 @@ class StatusTracker
 
     public function scanContext(): string
     {
-        $progress = $this->status->progress ?? null;
-        return 'Scan exception during '.$this->status->status.($progress ? " ({$progress['done']}/{$progress['total']})" : '');
+        $reviews = $this->status->status === 'processing reviews';
+        $progress = $reviews ? ($this->status->reviewProgress ?? null) : ($this->status->progress ?? null);
+        $phase = $this->status->status.($reviews && $progress ? ' '.$progress['stage'] : '');
+        return 'Scan exception during '.$phase.($progress ? " ({$progress['done']}/{$progress['total']})" : '');
     }
 
     public function failure(bool $connection, \Exception $error): string
@@ -126,6 +139,9 @@ class StatusTracker
         }
         if (!in_array($state, ['idle', 'reconnecting', 'retrying'], true)) {
             $this->status->nextScan = null;
+        }
+        if ($state === 'processing reviews') {
+            $this->status->reviewProgress = null;
         }
         $this->status->status = $state;
         $this->heartbeat(true);

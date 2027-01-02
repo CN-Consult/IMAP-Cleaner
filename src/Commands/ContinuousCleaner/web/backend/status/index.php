@@ -17,7 +17,7 @@ $health = static fn (array $status) => match (true) {
     $status['status'] === 'stopped' => 'not responding',
     $now - $status['timestamp'] > 10 => 'not responding',
     $status['status'] === 'paused' => 'paused',
-    $status['status'] === 'locked' => 'warning',
+    ($status['databaseBusy'] ?? false) || $status['status'] === 'locked' => 'warning',
     in_array($status['status'], ['reconnecting', 'retrying'], true) => 'warning',
     default => 'healthy',
 };

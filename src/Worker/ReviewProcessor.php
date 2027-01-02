@@ -22,7 +22,8 @@ final readonly class ReviewProcessor
         private AccountConfiguration $config,
         private MailServer $server,
         private ?StatusTracker $status = null,
-        private ?Shutdown $shutdown = null
+        private ?Shutdown $shutdown = null,
+        private ?\Closure $log = null
     ) {
         $this->reviews = new ReviewRepository($db, $account);
         $folders = [$config->mailbox, $config->probablySpamTargetFolder, $config->spamTargetFolder, $config->graylistTargetFolder];
@@ -31,14 +32,21 @@ final readonly class ReviewProcessor
         }
     }
 
+    /** Yield to the inbox between batches. CLI review:process still drains the folder. */
+    public function processBatch(): int
+    {
+        return $this->process(500, 200);
+    }
+
     /** Serialize the IMAP side effects across CLI and worker. The OS releases the lock on exit. */
-    public function process(): int
+    public function process(int $readLimit = PHP_INT_MAX, int $moveLimit = PHP_INT_MAX): int
     {
         $lock = fopen(SqliteStore::path().'-reviews-'.$this->account, 'c');
         if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
             throw new RuntimeException('Review processing already active or lock unavailable');
         }
         try {
+            $this->status?->updateStatus('processing reviews');
             $folder = $this->config->probablySpamTargetFolder;
             $client = $this->server->open($folder);
             try {
@@ -47,9 +55,19 @@ final readonly class ReviewProcessor
                     throw new RuntimeException('Missing quarantine UIDVALIDITY');
                 }
                 $active = array_fill_keys($client->activeUids(), true);
-                $this->discover($client, $folder, $client->uidValidity, $active);
-                $this->reviews->reconcile($folder, $client->uidValidity, $active);
-                return $this->execute($client, $folder, $active);
+                $this->discover($client, $folder, $client->uidValidity, $active, $readLimit);
+                if ($this->shutdown?->requested) {
+                    return 0;
+                }
+                // Only discovery is sliced. Reconciliation needs every active UID.
+                $this->status?->reviewStage('rules');
+                $this->reviews->reconcile(
+                    $folder,
+                    $client->uidValidity,
+                    $active,
+                    fn (int $done, int $total) => $this->status?->reviewStage('rules', $done, $total)
+                );
+                return $this->execute($client, $folder, $active, $moveLimit);
             } finally {
                 $client->disconnect();
             }
@@ -59,7 +77,7 @@ final readonly class ReviewProcessor
     }
 
     /** Read actual destination UIDs, including moves completed just before a crash. */
-    private function discover(ImapClient $client, string $folder, int $validity, array $active): void
+    private function discover(ImapClient $client, string $folder, int $validity, array $active, int $limit): void
     {
         $known = $this->db->query(
             'SELECT m.uid FROM messages m JOIN reviews r ON r.message_id=m.id
@@ -68,7 +86,16 @@ final readonly class ReviewProcessor
         )->fetchAll(\PDO::FETCH_COLUMN);
         $messages = new MessageRepository($this->db, $this->account);
         $parser = new HeaderParser();
-        foreach (array_diff_key($active, array_flip($known)) as $uid => $_) {
+        $missing = array_diff_key($active, array_flip($known));
+        $total = count($active);
+        $done = $total - count($missing);
+        $this->status?->reviewStage('sync', $done, $total);
+        // Prefer recent arrivals while making room for the older backlog.
+        $batch = array_slice($missing, -$limit, null, true);
+        if ($batch && $this->log) {
+            ($this->log)("Quarantine sync starting at $done/$total, batch size ".count($batch));
+        }
+        foreach ($batch as $uid => $_) {
             if ($this->shutdown?->requested) {
                 break;
             }
@@ -86,14 +113,25 @@ final readonly class ReviewProcessor
             $this->db->transaction(function () use ($messages, $folder, $validity, $uid, $mail, $preview, $receivedAt, $issue) {
                 $this->reviews->open($messages->remember($folder, $validity, $uid, $mail), $preview, $receivedAt, $issue);
             });
+            ++$done;
+            $this->status?->reviewStage('sync', $done, $total);
+        }
+        if ($batch && $this->log) {
+            ($this->log)("Quarantine sync $done/$total, ".($total - $done).' remaining');
         }
     }
 
-    private function execute(ImapClient $client, string $folder, array $active): int
+    private function execute(ImapClient $client, string $folder, array $active, int $limit): int
     {
         $count = 0;
         $failure = null;
-        foreach ($this->reviews->pendingActions() as $action) {
+        $actions = $this->reviews->pendingActions($limit);
+        $total = count($actions);
+        if ($total === 0) {
+            return 0;
+        }
+        $this->status?->reviewStage('moves', 0, $total);
+        foreach ($actions as $index => $action) {
             if ($this->shutdown?->requested) {
                 break;
             }
@@ -102,6 +140,7 @@ final readonly class ReviewProcessor
             $uid = $action['uid'];
             if ($action['folder'] !== $folder || $action['uid_validity'] !== $client->uidValidity || !isset($active[$uid])) {
                 $this->reviews->actionState($id, 'done', 'missing');
+                $this->status?->reviewStage('moves', $index + 1, $total);
                 continue;
             }
             $target = match (explode(':', $action['decision'])[0]) {
@@ -124,6 +163,10 @@ final readonly class ReviewProcessor
                     break;
                 }
             }
+            $this->status?->reviewStage('moves', $index + 1, $total);
+        }
+        if ($this->log) {
+            ($this->log)("Quarantine moves: $count moved out of $total scheduled in this batch");
         }
         if ($failure) {
             throw $failure;

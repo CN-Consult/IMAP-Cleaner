@@ -123,6 +123,7 @@ final class MailboxScanner
                 }
                 $this->status->progress(++$done, $total);
                 if (!$this->dryRun && $target !== null && ++$handled >= 200) {
+                    ($this->log)("Inbox batch: $done/$total checked, $handled moved");
                     return;
                 }
             }

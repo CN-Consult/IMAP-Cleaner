@@ -196,7 +196,8 @@ backups as private. The next scan discards entries outside the current set.
 Remaining messages are reclassified against current rules locally. Up to
 100 missing headers are fetched together. Dashboard progress covers the
 current scan. Dry runs examine the full selection. Active runs move up to
-200 messages per scan, newest UIDs first, then wait for the scan interval.
+200 inbox messages per scan, newest UIDs first, then process a quarantine
+batch before waiting for the configured scan interval.
 
 The server, port and login identify the mailbox. For another endpoint, add
 a new account and supply its password. Removing a paused account clears
@@ -667,9 +668,17 @@ queued or completed moves remain. Dry results refresh on the next scan.
 
 Use a **dedicated** quarantine folder for `probablySpamTargetFolder`. It must
 exist and be distinct from the inbox, spam and graylist folders. On each
-writable scan the worker synchronizes **all undeleted mail** in this folder,
-including previously received and read messages. Existing rules can move
-these messages immediately. Start with a separate empty folder if you want
+writable scan the worker checks all undeleted UIDs in this folder, including
+previously received and read messages. It loads up to 500 missing previews
+and attempts up to 200 queued moves per cycle. The next cycle starts with
+the inbox again. The dashboard shows synchronization against the current
+folder contents, then rule matching and moves within this batch. The folder
+total can decrease as messages move out. Container logs report each batch.
+The worker commits rule matches in groups of up to 100 reviews so other
+connections can access SQLite between groups. During temporary SQLite
+contention the manager retains its last worker snapshot and retries.
+The standalone review:process command still processes the entire folder.
+Existing rules can move these messages immediately. Start with a separate empty folder if you want
 to keep old mail untouched. Review metadata includes sender, subject and
 date. Open reviews also store a bounded plain-text preview in SQLite. The
 worker fetches the first 8 KiB with IMAP PEEK, extracts up to 480 characters

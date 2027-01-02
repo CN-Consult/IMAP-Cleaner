@@ -392,6 +392,56 @@ final class LargeMailboxTest extends TestCase
         }
     }
 
+    public function testQuarantineBatchesResumeWithIndependentProgress(): void
+    {
+        $config = AccountConfiguration::createFromConfig(parse_ini_file(__DIR__.'/fixtures/account.ini'));
+        $status = tempnam('/tmp', 'quarantine');
+        try {
+            $imap = TestMailbox::connect('Review');
+            for ($i = 1; $i <= 503; ++$i) {
+                $sender = $i === 503 ? 'unknown' : 'blocked';
+                self::assertTrue(imap_append(
+                    $imap,
+                    '{localhost:993/imap/ssl}Review',
+                    "From: $sender@example.test\r\nSubject: Mail $i\r\nDate: ".date(DATE_RFC2822)."\r\n\r\nTest\r\n"
+                ));
+            }
+            imap_close($imap);
+            $rules = new SqliteRuleRepository($this->db, 1);
+            $rules->save(Rule::pattern(Verdict::Spam, 'blocked@example.test'), '');
+            $tracker = new StatusTracker($status);
+            $tracker->progress(220, 47268);
+            $logs = [];
+            $log = static function (string $line) use (&$logs) {
+                $logs[] = $line;
+            };
+            $server = new ImapServer('localhost', 993, TestMailbox::USER, 'test-only', new \ImapCleaner\Storage\MoveJournal($this->db, 1));
+            $worker = new ImapCleaner\Worker\ReviewProcessor($this->db, 1, $config, $server, $tracker, log: $log);
+            self::assertSame(200, $worker->processBatch());
+            self::assertContains('Quarantine sync 500/503, 3 remaining', $logs);
+            $state = json_decode(file_get_contents($status), true);
+            self::assertSame(['done' => 220, 'total' => 47268], $state['progress']);
+            self::assertSame(['stage' => 'moves', 'done' => 200, 'total' => 200], $state['reviewProgress']);
+            self::assertSame(3, $state['quarantineRemaining']);
+            self::assertCount(299, $worker->reviews->pendingActions());
+            self::assertSame(1, $worker->reviews->countOpen());
+
+            // Simulate a restart. Existing previews and queued moves must survive the next slice.
+            $worker = new ImapCleaner\Worker\ReviewProcessor($this->db, 1, $config, $server, new StatusTracker($status), log: $log);
+            self::assertSame(200, $worker->processBatch());
+            self::assertContains('Quarantine sync 303/303, 0 remaining', $logs);
+            self::assertCount(102, $worker->reviews->pendingActions());
+            self::assertSame(102, $worker->processBatch());
+            self::assertSame(0, $worker->processBatch());
+            self::assertSame(1, $worker->reviews->countOpen());
+            self::assertSame(['Mail 503'], TestMailbox::subjects('Review'));
+            self::assertCount(502, TestMailbox::subjects('Spam'));
+            self::assertSame(502, $this->db->query('SELECT SUM(hits) FROM rules')->fetchColumn());
+        } finally {
+            unlink($status);
+        }
+    }
+
     public function testLargeDryRun(): void
     {
         $time = time();

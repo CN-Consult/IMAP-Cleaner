@@ -30,6 +30,10 @@ final class SqliteStore
             throw new RuntimeException('Cannot create database directory');
         }
         $db = new self(new Sqlite('sqlite:'.$path));
+        // Opening an up-to-date database must not compete with the worker for a write lock.
+        if ($db->version() === self::VERSION) {
+            return $db;
+        }
         $db->transaction(function () use ($db) {
             $version = $db->version();
             for ($n = $version + 1; $n <= self::VERSION; $n++) {
@@ -67,6 +71,11 @@ final class SqliteStore
             throw new RuntimeException('Run storage:import to initialize or upgrade the database');
         }
         return $db;
+    }
+
+    public static function isBusy(\PDOException $error): bool
+    {
+        return in_array(((int) ($error->errorInfo[1] ?? 0)) & 0xff, [5, 6], true);
     }
 
     public function query(string $sql, array $params = []): \PDOStatement

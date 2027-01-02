@@ -12,6 +12,28 @@ function dashboardAccount() {
     return Number(workerRows.find(row => row.getAttribute('aria-pressed') === 'true')?.dataset.account) || undefined;
 }
 
+function workerProgress(worker) {
+    if (worker.status === 'processing reviews') {
+        const progress = worker.reviewProgress;
+        if (!progress) return 'Checking quarantine';
+        const {done, total} = progress;
+        const label = {sync: 'Synchronizing quarantine', rules: 'Applying quarantine rules',
+            moves: 'Quarantine moves this batch'}[progress.stage];
+        return total ? label + ' · ' + formatProgress(done, total) : label;
+    }
+    if (worker.status === 'processing' && worker.progress) {
+        return 'Scanning inbox · ' + formatProgress(worker.progress.done, worker.progress.total);
+    }
+    return worker.status;
+}
+
+function formatProgress(done, total) {
+    const fraction = done.toLocaleString() + ' / ' + total.toLocaleString();
+    if (!total) return fraction;
+    const percent = Math.floor(100 * done / total);
+    return fraction + ' (' + (done && !percent ? '<1' : percent) + '%)';
+}
+
 function refreshWorkers(data) {
     if (!data.workers) return data;
     let selected;
@@ -24,12 +46,9 @@ function refreshWorkers(data) {
         row.querySelector('.worker-scan').textContent = age === null ? 'Never' : age + 's ago';
         const health = row.querySelector('.worker-health');
         health.dataset.health = worker.health;
-        let label = worker.health === 'not responding' ? worker.health : worker.status;
+        let label = worker.health === 'not responding' ? worker.health : workerProgress(worker);
         if (worker.nextScan && worker.status !== 'idle' && worker.health === 'warning') {
             label += ' · ' + Math.max(0, worker.nextScan - data.serverTime) + 's';
-        }
-        if (worker.status === 'processing' && worker.progress) {
-            label += ' · ' + worker.progress.done.toLocaleString() + ' / ' + worker.progress.total.toLocaleString();
         }
         if (worker.dryRun) label = 'Dry run · ' + label;
         health.textContent = label.charAt(0).toUpperCase() + label.slice(1);
@@ -64,22 +83,24 @@ function updateDashboard() {
         const simulation = data.simulation;
         const summary = simulation && (simulation.white + ' allowed · ' + simulation.black + ' spam · ' +
             simulation.gray + ' graylist · ' + simulation.unknown + ' for simulated review');
-        const warning = [data.locked && 'Accounts locked · Check the encryption password', data.dryRun && 'Dry run · Last completed scan', summary, data.error &&
+        const warning = [data.databaseBusy && 'Database busy · Retrying · Showing last known worker status', data.locked && 'Accounts locked · Check the encryption password', data.dryRun && 'Dry run · Last completed scan', summary, data.error &&
             (data.error.reason + ' · ' + new Date(data.error.time * 1000).toLocaleString())].filter(Boolean).join(' — ');
         $("#ops-alert").prop('hidden', !warning).text(warning);
 
-        let state = data.status.charAt(0).toUpperCase() + data.status.slice(1);
+        const label = workerProgress(data);
+        let state = label.charAt(0).toUpperCase() + label.slice(1);
         if (data.health === "not responding") {
             state = "Last heartbeat " + (data.serverTime - data.timestamp) + "s ago";
         } else if (data.nextScan !== null) {
             const countdown = Math.max(0, data.nextScan - data.serverTime);
             state += (data.status === "idle" ? " · Next scan in " : " · Retry in ") + countdown + "s";
         }
-        if (data.progress && ['processing', 'idle', 'processing reviews'].includes(data.status)) {
-            const {done, total} = data.progress;
-            state += ' · ' + done.toLocaleString() + ' / ' + total.toLocaleString() + ' checked';
-            if (total) state += ' (' + Math.floor(100 * done / total) + '%)';
+        if (data.status === 'idle' && data.progress) {
+            state += ' · Inbox ' + formatProgress(data.progress.done, data.progress.total);
         }
+        const syncing = data.status === 'processing reviews' && data.reviewProgress?.stage === 'sync';
+        $('#quarantine-backlog').text(!syncing && data.quarantineRemaining
+            ? data.quarantineRemaining.toLocaleString() + ' left to sync in quarantine' : '');
         const lastScan = data.lastSuccessfulScan === null ? "No successful scan yet"
             : "Last successful scan " + (data.serverTime - data.lastSuccessfulScan) + "s ago";
         showHealth('#worker-health', data.health);
@@ -89,7 +110,7 @@ function updateDashboard() {
         showHealth('#system-health', 'unavailable');
         showHealth('#worker-health', 'unavailable');
         $('#system-workers').text('Cannot reach dashboard API');
-        $('#worker-state, #last-scan, #ops-memory, #ops-connection-date').empty();
+        $('#worker-state, #quarantine-backlog, #last-scan, #ops-memory, #ops-connection-date').empty();
         $('#dashboardRuntime, #ops-connection').text('—');
     });
 }

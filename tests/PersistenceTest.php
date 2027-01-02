@@ -41,6 +41,38 @@ final class PersistenceTest extends TestCase
         rmdir($this->root);
     }
 
+    public function testReviewSweepYieldsAndRechecksConcurrentChanges(): void
+    {
+        $path = $this->root.'/batch.sqlite';
+        $db = SqliteStore::open($path);
+        $id = (new AccountRepository($db))->initialize($this->config);
+        $reviews = new ReviewRepository($db, $id);
+        $messages = new MessageRepository($db, $id);
+        $mail = new Message(new MailAddress('sender@example.org'), '', 'Test', new DateTimeImmutable());
+        $db->transaction(function () use ($reviews, $messages, $mail) {
+            for ($uid = 1; $uid <= 201; ++$uid) {
+                $reviews->open($messages->remember('Review', 1, $uid, $mail));
+            }
+        });
+        $other = SqliteStore::open($path);
+        $other->query('PRAGMA busy_timeout=0');
+        $progress = [];
+        $reviews->reconcile('Review', 1, array_fill_keys(range(1, 201), true), function ($done, $total) use ($other, $id, &$progress) {
+            self::assertSame(201, $total);
+            $progress[] = $done;
+            if ($done === 100) {
+                (new SqliteRuleRepository($other, $id))->save(Rule::pattern(Verdict::Spam, 'sender@example.org'), '');
+                $other->query("UPDATE reviews SET decision='missing' WHERE id=101");
+            }
+        });
+        self::assertSame([0, 100, 200, 201], $progress);
+        self::assertSame(100, $reviews->countOpen());
+        self::assertCount(100, $reviews->pendingActions());
+        $reviews->reconcile('Review', 1, array_fill_keys(range(1, 201), true));
+        self::assertCount(200, $reviews->pendingActions());
+        self::assertSame(200, $db->query('SELECT SUM(hits) FROM rules')->fetchColumn());
+    }
+
     public function testImportPreservesSourcesAndWorkerCounters(): void
     {
         $db = SqliteStore::open(':memory:');

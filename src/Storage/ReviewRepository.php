@@ -172,35 +172,70 @@ final readonly class ReviewRepository
     {
         $classifier = new Classifier($this->rules->all());
         foreach ($this->pending() as $row) {
-            if ($affected !== null && !isset($affected[$row['id']])) {
-                continue;
-            }
-            if ($row['sender'] && ($rule = $classifier->match(new MailAddress($row['sender'])))) {
-                $this->rules->hit($rule);
-                $this->close($row['id'], $rule->verdict->value.':rule', 'Matched rule in quarantine', $rule->verdict, $rule);
+            if ($affected === null || isset($affected[$row['id']])) {
+                $this->applyRule($classifier, $row);
             }
         }
     }
 
-    public function reconcile(string $folder, int $validity, array $active): void
+    private function applyRule(Classifier $classifier, array $row): void
     {
-        $this->db->transaction(function () use ($folder, $validity, $active) {
-            foreach ($this->pending() as $row) {
-                if ($row['folder'] !== $folder || $row['uid_validity'] !== $validity || !isset($active[$row['uid']])) {
-                    $this->close($row['id'], 'missing', 'Message gone or mailbox identity changed');
-                }
-            }
-            $this->applyRules();
-        });
+        if ($row['sender'] && ($rule = $classifier->match(new MailAddress($row['sender'])))) {
+            $this->rules->hit($rule);
+            $this->close($row['id'], $rule->verdict->value.':rule', 'Matched rule in quarantine', $rule->verdict, $rule);
+        }
     }
 
-    public function pendingActions(): array
+    /** Only the background sweep can commit in chunks. Web and MCP decisions stay atomic. */
+    public function reconcile(string $folder, int $validity, array $active, ?\Closure $progress = null): void
+    {
+        $ids = $this->db->query(
+            'SELECT r.id FROM reviews r JOIN messages m ON m.id=r.message_id
+             WHERE m.account_id=? AND r.decision IS NULL ORDER BY r.id',
+            [$this->account]
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        $total = count($ids);
+        $done = 0;
+        $version = null;
+        $classifier = null;
+        if ($progress) {
+            $progress(0, $total);
+        }
+        foreach (array_chunk($ids, 100) as $batch) {
+            $this->db->transaction(function () use ($batch, $folder, $validity, $active, &$version, &$classifier) {
+                // Other connections can change rules or resolve reviews between commits.
+                $current = $this->db->query('PRAGMA data_version')->fetchColumn();
+                if ($current !== $version || !$classifier) {
+                    $classifier = new Classifier($this->rules->all());
+                    $version = $current;
+                }
+                $rows = $this->db->query(
+                    'SELECT r.id,m.folder,m.uid_validity,m.uid,m.sender FROM reviews r JOIN messages m ON m.id=r.message_id
+                     WHERE r.id IN (SELECT value FROM json_each(?)) AND m.account_id=? AND r.decision IS NULL ORDER BY r.id',
+                    [json_encode($batch, JSON_THROW_ON_ERROR), $this->account]
+                )->fetchAll();
+                foreach ($rows as $row) {
+                    if ($row['folder'] !== $folder || $row['uid_validity'] !== $validity || !isset($active[$row['uid']])) {
+                        $this->close($row['id'], 'missing', 'Message gone or mailbox identity changed');
+                    } else {
+                        $this->applyRule($classifier, $row);
+                    }
+                }
+            });
+            $done += count($batch);
+            if ($progress) {
+                $progress($done, $total);
+            }
+        }
+    }
+
+    public function pendingActions(int $limit = PHP_INT_MAX): array
     {
         return $this->db->query(
             "SELECT a.id,r.decision,m.folder,m.uid_validity,m.uid FROM actions a
              JOIN reviews r ON r.id=a.review_id JOIN messages m ON m.id=r.message_id
-             WHERE m.account_id=? AND a.state!='done' ORDER BY a.id",
-            [$this->account]
+             WHERE m.account_id=? AND a.state!='done' ORDER BY a.state='failed',a.id LIMIT ?",
+            [$this->account, $limit]
         )->fetchAll();
     }
 

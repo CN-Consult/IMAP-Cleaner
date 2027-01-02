@@ -112,14 +112,15 @@ class ContinuousCleanerCommand extends BaseImapCommand
             ? new ConsoleDecisionPrompt(new WorkerQuestionHelper($statusTracker, $shutdown), $_input, $_output)
             : null;
         $server = new ImapServer($config->server, $config->imapPort, $config->emailAddress, $config->password, $dry ? null : new \ImapCleaner\Storage\MoveJournal($db, $id));
-        $processor = $dry ? null : new ReviewProcessor($db, $id, $config, $server, $statusTracker, $shutdown);
+        $logLine = static fn (string $line) => $_output->writeln($line, OutputInterface::OUTPUT_RAW);
+        $processor = $dry ? null : new ReviewProcessor($db, $id, $config, $server, $statusTracker, $shutdown, $logLine);
         $scanner = new MailboxScanner(
             $config,
             $server,
             $rules,
             new Database($db, $id ?? 0),
             $statusTracker,
-            static fn (string $line) => $_output->writeln($line, OutputInterface::OUTPUT_RAW),
+            $logLine,
             $prompt ? $prompt(...) : null,
             $dry,
             $shutdown,
@@ -144,8 +145,7 @@ class ContinuousCleanerCommand extends BaseImapCommand
                 }
                 $scanner->scan();
                 if ($processor && !$shutdown->requested) {
-                    $statusTracker->updateStatus('processing reviews');
-                    $processor->process();
+                    $processor->processBatch();
                 }
                 if ($failed) {
                     $log?->write('worker', 'Scan recovered');

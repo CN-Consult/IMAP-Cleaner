@@ -87,34 +87,58 @@ final readonly class WorkerManager
         return $states;
     }
 
+    private function accountsLocked(): bool
+    {
+        try {
+            AccountVault::unlock($this->db, !$this->dry);
+            return false;
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\Throwable $error) {
+            error_log(FailureLog::format('Account initialization failed', $error));
+            $this->output->writeln('Accounts locked. Check IMAP_CLEANER_ENCRYPTION_PASSWORD and restart.');
+            return true;
+        }
+    }
+
     public function run(string $directory, ?Webserver $web): void
     {
         $shutdown = new Shutdown();
         $managed = $directory === '';
-        $locked = false;
-        if ($managed) {
-            try {
-                AccountVault::unlock($this->db, !$this->dry);
-            } catch (\Throwable $e) {
-                error_log(FailureLog::format('Account initialization failed', $e));
-                $locked = true;
-                $this->output->writeln('Accounts locked. Check IMAP_CLEANER_ENCRYPTION_PASSWORD and restart.');
-            }
-        }
+        $locked = $managed ? null : false;
         $workers = $managed ? [] : $this->workers($directory);
         $tracker = new StatusTracker($this->data.'/status.json');
         $maintenance = $this->dry ? null : new ActivityLog($this->db, $workers[0]->account['id'] ?? 0);
         $nextCleanup = 0;
         $started = false;
+        $states = [];
+        $busy = false;
         try {
             while (!$shutdown->requested) {
-                if (time() >= $nextCleanup) {
-                    $maintenance?->prune();
-                    $nextCleanup = time() + 3600;
+                try {
+                    $locked ??= $this->accountsLocked();
+                    if (time() >= $nextCleanup) {
+                        $maintenance?->prune();
+                        $nextCleanup = time() + 3600;
+                    }
+                    $states = $managed ? $this->synchronize($workers, $locked)
+                        : array_map(static fn ($worker) => $worker->poll(), $workers);
+                    if ($busy) {
+                        $this->output->writeln('Manager database access recovered.');
+                        $busy = false;
+                    }
+                } catch (\PDOException $error) {
+                    if (!SqliteStore::isBusy($error)) {
+                        throw $error;
+                    }
+                    if (!$busy) {
+                        $this->output->writeln(FailureLog::format('Manager database busy. Keeping workers running and retrying', $error), OutputInterface::OUTPUT_RAW);
+                    }
+                    $busy = true;
+                    // Keep the last account snapshot. A failed read must never look like account removal.
+                    $nextCleanup = max($nextCleanup, time() + 30);
                 }
-                $states = $managed ? $this->synchronize($workers, $locked)
-                    : array_map(static fn ($worker) => $worker->poll(), $workers);
-                $tracker->publishWorkers($states, $this->dry, false, $managed, $locked);
+                $tracker->publishWorkers($states, $this->dry, false, $managed, $locked ?? false, $busy);
                 if (!$started) {
                     $web?->start();
                     $started = true;
@@ -130,12 +154,11 @@ final readonly class WorkerManager
             foreach ($workers as $worker) {
                 $worker->finish();
             }
-            $states ??= [];
             foreach ($states as &$state) {
                 $state['status'] = 'stopped';
                 $state['nextScan'] = null;
             }
-            $tracker->publishWorkers($states, $this->dry, true, $managed, $locked);
+            $tracker->publishWorkers($states, $this->dry, true, $managed, $locked ?? false);
         }
     }
 }

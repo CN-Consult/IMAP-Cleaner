@@ -526,6 +526,33 @@ final class CleanerTest extends TestCase
         }
     }
 
+    public function testManagerSurvivesExclusiveLockAndRecovers(): void
+    {
+        $manager = new Process(
+            [PHP_BINARY, 'imap-cleaner.php', 'mailbox:continuousCleaner', '--webServerPort=18097'],
+            env: ['IMAP_CLEANER_DB' => $this->path, 'IMAP_CLEANER_ENCRYPTION_PASSWORD' => 'fixture-only']
+        );
+        $manager->setTimeout(20);
+        $manager->start();
+        try {
+            self::assertTrue($manager->waitUntil(static fn ($type, $buffer) => str_contains($buffer, 'Development Server')));
+            $db = new PDO('sqlite:'.$this->path);
+            $db->exec('BEGIN EXCLUSIVE');
+            try {
+                self::assertTrue($manager->waitUntil(static fn ($type, $buffer) => str_contains($buffer, 'Manager database busy')));
+                self::assertTrue($manager->isRunning());
+                self::assertSame('ok', $this->fetch('http://127.0.0.1:18097/health.php', ''));
+            } finally {
+                $db->exec('ROLLBACK');
+            }
+            self::assertTrue($manager->waitUntil(static fn ($type, $buffer) => str_contains($buffer, 'Manager database access recovered')));
+            self::assertSame('ok', $this->fetch('http://127.0.0.1:18097/health.php', ''));
+            self::assertTrue($manager->isRunning());
+        } finally {
+            $manager->stop();
+        }
+    }
+
     public function testSettingsFromEmptyInstallationThroughRestartAndRecovery(): void
     {
         TestMailbox::seed();

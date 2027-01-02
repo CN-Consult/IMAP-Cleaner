@@ -17,7 +17,8 @@ $(function () {
             method:'POST', headers:{'Content-Type':'application/json', 'X-CSRF-Token':csrf}, body:JSON.stringify(data)
         } : {});
         if (response.status === 401) location.reload();
-        const result = await response.json();
+        const result = await response.json().catch(() => null);
+        if (!result) throw new Error('Dashboard API returned no usable data (HTTP ' + response.status + '). Please retry.');
         if (!response.ok) throw new Error(result.error || 'Cannot load activity.');
         return result;
     }

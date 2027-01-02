@@ -245,6 +245,7 @@ scratch. This page gets rid of all links and provides the needed markup only.
                     <span class="info-box-text">Worker status</span>
                     <span id="worker-health" class="info-box-number">—</span>
                     <small id="worker-state"></small>
+                    <small id="quarantine-backlog"></small>
                     <small id="last-scan"></small>
                 </div>
             </div>
